@@ -6,12 +6,12 @@ import { getCinematicStoryPlanPolicy } from '../server/config/cinematic-story-pl
 import { cinematicFieldManifestService } from '../server/domain/cinematic/CinematicFieldManifestService.js';
 
 test('JSON policy defaults to Sol and preserves explicit environment override', () => {
-  assert.equal(getCinematicStoryEnhancementPolicy({}).model, 'gpt-6-sol');
+  assert.equal(getCinematicStoryEnhancementPolicy({}).model, 'gpt-6.2-sol');
   assert.equal(getCinematicStoryEnhancementPolicy({}).maxOutputTokens, 8000);
   assert.equal(getCinematicStoryEnhancementPolicy({}).longFormTimeoutMs, 120000);
   assert.equal(getCinematicStoryEnhancementPolicy({ GEMINI_API_KEY: 'gemini-key' }).fallback.enabled, true);
   assert.equal(getCinematicStoryEnhancementPolicy({ GEMINI_API_KEY: 'gemini-key' }).fallback.model, 'gemini-3.8-flash');
-  assert.equal(getCinematicStoryPlanPolicy({}).model, 'gpt-6-sol');
+  assert.equal(getCinematicStoryPlanPolicy({}).model, 'gpt-6.2-sol');
   assert.equal(getCinematicStoryEnhancementPolicy({ CINEMATIC_STORY_ENHANCEMENT_MODEL: 'custom' }).model, 'custom');
   assert.deepEqual(cinematicFieldManifestService.getPublicManifest().storyAuthoring, storyAuthoringConfiguration);
   assert.equal('apiKey' in cinematicFieldManifestService.getPublicManifest().storyAuthoring, false);

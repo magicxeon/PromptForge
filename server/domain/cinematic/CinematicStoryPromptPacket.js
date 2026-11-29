@@ -194,10 +194,10 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
       PERFORMANCE: joined(dialogue.performance, shot.performanceCue || shot.performance, shot.emotionalTarget, templates.video.performance),
       VOICE: cues.length ? joined(`Spoken language: ${storySpokenLanguage(project.writingSettings)}.`,
         ...cues.map(cue => cue.delivery), 'Speak only the supplied dialogue verbatim.') : 'Preserve any supplied dialogue verbatim. Add no new speech or narration.',
-      AUDIO: joined(kind === 'flow' && scene.audioIntent, sections.audio || shot.audioIntent) || 'No music.',
+      AUDIO: joined(kind === 'seedance' && templates.seedance.audio, kind === 'flow' && scene.audioIntent, sections.audio || shot.audioIntent) || 'No music.',
       LIGHTING: kind === 'seedance' ? joined(light,
         direction.visualStyle && storyVisualStyle(project.writingSettings).instruction) : light,
-      'ENVIRONMENT MOVEMENT': templates.video.environmentMovement, NEGATIVE: templates.video.negative
+      'ENVIRONMENT MOVEMENT': templates.video.environmentMovement, NEGATIVE: joined(templates.video.negative, kind === 'seedance' && templates.seedance.noScore)
     };
     const header = joined(storyVideoFrameDirection(kind, frame), kind === 'flow' && templates.flow.camera);
     prompt = [storyVisualTarget(references), header, `Duration: ${duration} seconds. ${aspect || ''}`.trim(),

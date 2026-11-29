@@ -31,6 +31,8 @@
     "camera": "One continuous take."
   },
   "seedance": {
+    "audio": "Keep only scripted voices and natural sounds called for in this scene. Leave silent beats quiet. No music throughout the clip.",
+    "noScore": "Exclude background score, instrumental melodies, musical stings and ambient synth pads throughout.",
     "editing": "Cut to the next camera setup at each listed boundary. Use the transition specified for that shot when provided.",
     "withFrame": "Use Reference {number} as the exact opening frame."
   }

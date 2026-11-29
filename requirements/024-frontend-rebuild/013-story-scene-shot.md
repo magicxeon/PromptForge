@@ -604,6 +604,12 @@ Reviewing saved Canon also fills missing production plans from saved shot direct
 
 Persist these plans before requesting the manuscript review so a provider failure cannot prevent the local update. Refresh project data even when a previous review already filled the plans.
 
+### Merged shot coverage and Seedance sound
+
+Use GPT-6.2 Astra at medium reasoning or higher for manuscript and Canon writing, chapter outlines, episode drafting and continuity review, scene breakdown from the manuscript, and both writing and reviewing a merged shot prompt. Apply the same model to the writing quote and provider call even on projects previously set to Sol. Other writing tasks can use GPT-6.2 Sol. Review the visible action, camera coverage and dialogue of every selected shot in order. In the Seedance director brief, each selected shot must retain its own camera and action timeline entries. Reject incomplete output before offering it for use.
+
+For single and merged Seedance video prompts, retain scripted dialogue and scene-specific natural sounds, preserve silent beats and explicitly exclude music, score, melodies and ambient synth pads throughout.
+
 ### Scene review before proposing shots
 
 When the saved chapter revision changes, direct the author to review the scene before requesting new shots. Allow confirmation even if the scene text needs no edits. Keep pending proposals accessible. Long previous-outfit names must wrap within their own character row.

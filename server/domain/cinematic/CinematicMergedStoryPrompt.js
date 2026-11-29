@@ -190,12 +190,14 @@ export function compileMergedStoryPrompt(project, scene, shotIds, template) {
     fields.PERFORMANCE.push(templates.video.performance);
   }
   fields.VOICE.unshift(`Spoken language: ${spokenLanguage}.`, 'Speak only the supplied dialogue. Preserve the pauses between cues.');
-  if (!seedance || !fields.AUDIO.length) fields.AUDIO.push('No music.');
+  if (seedance) fields.AUDIO.unshift(templates.seedance.audio);
+  else fields.AUDIO.push('No music.');
   if (!seedance || ordered.length === scene.shots.length) fields.LIGHTING.unshift(scene.lighting);
   if (!fields.LIGHTING.some(Boolean)) fields.LIGHTING.push('Maintain the established lighting across cuts.');
   if (seedance && project.writingSettings?.direction?.visualStyle) fields.LIGHTING.push(storyVisualStyle(project.writingSettings).instruction);
   fields['ENVIRONMENT MOVEMENT'].push(templates.video.environmentMovement);
   fields.NEGATIVE.push(templates.video.negative);
+  if (seedance) fields.NEGATIVE.push(templates.seedance.noScore);
   const sectionOrder = seedance ? [...templates.video.sections.filter(name => name !== 'CONTINUITY' && name !== 'NEGATIVE'),
     'CONTINUITY','NEGATIVE'] : templates.video.sections;
   const sections = sectionOrder.map(title => {

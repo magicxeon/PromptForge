@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { continuityWritingOverride } from '../../config/cinematicStoryConfiguration.js';
+import { verifySequenceCoverage } from '../cinematic/StoryPromptLanguage.js';
 import {directingContext,normalizeSceneEvents} from '../../config/storyDirectingSkills.js';
 import { resolveWritingPreferences, briefSuggestionChoices, storySpokenLanguage } from '../../config/storyWritingSettings.js';
 import { planStoryPromptLanguage, planStoryPromptRefinement } from '../cinematic/StoryPromptLanguage.js';
@@ -44,29 +46,29 @@ export class CinematicFullStoryService {
     return Object.fromEntries(Object.keys(briefSuggestionChoices).map(key => [key,result[key]]));
   }
 
-  async translateStoryPrompt(text, cues, settings, findings, sceneContext, narrative) {
+  async translateStoryPrompt(text, cues, settings, findings, sceneContext, narrative, scope = 'shot') {
     const spokenLanguage = storySpokenLanguage(settings);
     const {slots,render} = planStoryPromptLanguage(text,cues,findings,sceneContext?.sequenceFormat === 'director-brief',spokenLanguage);
-    const policy = this.#policy(settings,"shots",{text,narrative,sceneContext});
+    const policy = this.#policy(settings,"shots",{text,narrative,sceneContext}, scope === 'sequence' ? 'merge_shot_prompt' : 'shots');
     const result = await this.providerFactory(policy).translateStoryPrompt({
       slots, spokenLanguage, narrative, editorialInstructions:policy.skillContext?.editorialInstructions,
       sceneContext:sceneContext && {...sceneContext, projectDirection:settings?.direction},
       model:policy.model, reasoningEffort:policy.reasoningEffort,
       maxOutputTokens:policy.maxOutputTokens, timeoutMs:policy.longFormTimeoutMs || policy.timeoutMs
     });
-    return {text:render(result?.translations,spokenLanguage), reviewNotes:sceneContext ? result?.reviewNotes : undefined, provenance:{...policy.skillProvenance,provider:policy.provider,
+    return {text:verifySequenceCoverage(render(result?.translations,spokenLanguage),sceneContext), reviewNotes:sceneContext ? result?.reviewNotes : undefined, provenance:{...policy.skillProvenance,provider:policy.provider,
       model:policy.model,responseId:result?.responseId || null,usage:normalizeWritingUsage(result?.usage)}};
   }
 
   async refineStoryPrompt(draft, source, settings, context) {
     const plan = planStoryPromptRefinement(draft);
-    const policy = this.#policy(settings,"shots",source);
+    const policy = this.#policy(settings,"shots",source, context?.scope === 'sequence' ? 'merge_shot_prompt' : 'shots');
     const result = await this.providerFactory(policy).refineStoryPrompt({
       lines:plan.lines, source, context:{...context,...policy.skillContext, projectDirection:settings?.direction},
       model:policy.model, reasoningEffort:policy.reasoningEffort, maxOutputTokens:policy.maxOutputTokens,
       timeoutMs:policy.longFormTimeoutMs || policy.timeoutMs
     });
-    return {text:plan.apply(result?.edits),reviewNotes:result.reviewNotes,provenance:{...policy.skillProvenance,provider:policy.provider,
+    return {text:verifySequenceCoverage(plan.apply(result?.edits),context),reviewNotes:result.reviewNotes,provenance:{...policy.skillProvenance,provider:policy.provider,
       model:policy.model,responseId:result.responseId || null,usage:normalizeWritingUsage(result.usage)}};
   }
 
@@ -203,7 +205,7 @@ export class CinematicFullStoryService {
 
   async estimateChapterPlanning(input = {}) {
     let policy;
-    try { policy = this.#policy(input.writingSettings); }
+    try { policy = this.#policy(input.writingSettings,"chapters"); }
     catch { return { estimates: { chapter_outline: null, chapters: null }, billingStatus: 'qualification_no_charge' }; }
     const inputBytes = Buffer.byteLength(JSON.stringify(input), 'utf8');
     const estimates = {};
@@ -396,7 +398,7 @@ export class CinematicFullStoryService {
     };
   }
 
-  #policy(writingSettings, task = "full_story", source = "") {
+  #policy(writingSettings, task, source = "", operation = task) {
     const policy = { ...this.policyLoader() };
     if (writingSettings) {
       const { modelId, skillInstructions, selectedSkillVersions, selectionVersion } = resolveWritingPreferences(writingSettings,task,source);
@@ -408,6 +410,8 @@ export class CinematicFullStoryService {
       }
       if (skillInstructions.length) policy.skillContext = { editorialInstructions: skillInstructions };
     }
+    const override = continuityWritingOverride(operation, policy.reasoningEffort);
+    if (override) Object.assign(policy, override, { fallback: { ...policy.fallback, enabled: false } });
     if (!policy.enabled) fail(
       policy.requestedEnabled ? 'cinematic_story_enhancement_provider_unavailable' : 'cinematic_story_enhancement_disabled',
       'Cinematic story generation is not enabled.',

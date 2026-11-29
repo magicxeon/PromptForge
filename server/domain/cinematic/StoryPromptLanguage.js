@@ -1,6 +1,30 @@
 import templates from '../../config/cinematic/story-shot-templates.v1.json' with {type:'json'};
 import {storyDirectionClockPattern} from './StoryPromptFormatting.js';
 
+export function verifySequenceCoverage(text, context) {
+  if (context?.sequenceFormat !== 'director-brief') return text;
+  const lines = text.split('\n');
+  for (const section of ['CAMERA', 'ACTION TIMELINE']) {
+    const start = lines.indexOf('[' + section + ']');
+    const blocks = [];
+    if (start >= 0) {
+      for (const raw of lines.slice(start + 1)) {
+        const line = raw.trim();
+        if (/^\[[A-Z &_-]+\]$/.test(line)) break;
+        const shot = /^Shot (\d+)$/.exec(line);
+        if (shot) blocks.push({number:Number(shot[1]), populated:false});
+        else if (line && blocks.length) blocks.at(-1).populated = true;
+      }
+    }
+    if (blocks.length !== context.selectedTiming.length || blocks.some((block,index) => block.number !== index + 1 || !block.populated)) {
+      throw Object.assign(new Error('The merged prompt is missing ordered shot coverage in ' + section + '.'), {
+        statusCode:502, code:'cinematic_prompt_refinement_invalid', details:{section}
+      });
+    }
+  }
+  return text;
+}
+
 const templateLines = new Set(Object.values(templates).flatMap(group =>
   Object.values(group).filter(value => typeof value === 'string')));
 const headings = new Set([...templates.video.sections, ...templates.still.sections,

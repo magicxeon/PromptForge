@@ -26,6 +26,9 @@ export function validateStoryAuthoring(value) {
 export const storyAuthoringConfiguration = validateStoryAuthoring(JSON.parse(
   fs.readFileSync(new URL('./cinematic/story-authoring.v1.json', import.meta.url), 'utf8')));
 export function validateCinematicTextModelDefaults(value) {
+  const continuity = value?.continuityWriting;
+  if (!continuity?.model || !['medium','high','xhigh','max'].includes(continuity.minimumReasoningEffort)
+    || !Array.isArray(continuity.operations) || !continuity.operations.length) throw new TypeError('Invalid continuity writing policy.');
   if (value?.schemaVersion !== 1 || !Number.isInteger(value.version) || value.version < 1) throw new TypeError('Invalid Cinematic text policy.');
   for (const key of ['enhancement', 'storyPlan']) {
     const policy = value[key];
@@ -44,6 +47,13 @@ export function validateCinematicTextModelDefaults(value) {
 }
 export const cinematicTextModelDefaults = validateCinematicTextModelDefaults(JSON.parse(
   fs.readFileSync(new URL('./cinematic/text-model-policy.v1.json', import.meta.url), 'utf8')));
+
+export function continuityWritingOverride(operation, effort) {
+  const { operations, model, minimumReasoningEffort } = cinematicTextModelDefaults.continuityWriting;
+  if (!operations.includes(operation)) return null;
+  const levels = ['medium', 'high', 'xhigh', 'max'];
+  return { model, reasoningEffort: levels.indexOf(effort) > levels.indexOf(minimumReasoningEffort) ? effort : minimumReasoningEffort };
+}
 
 export function normalizeStoryIntent(input = {}, configuration = storyAuthoringConfiguration) {
   const style = input.storyCountryStyle ?? configuration.countryStyles.default;

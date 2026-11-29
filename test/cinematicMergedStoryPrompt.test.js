@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compileMergedStoryPrompt} from '../server/domain/cinematic/CinematicMergedStoryPrompt.js';
-import {planStoryPromptLanguage, planStoryPromptRefinement} from '../server/domain/cinematic/StoryPromptLanguage.js';
+import {planStoryPromptLanguage, planStoryPromptRefinement, verifySequenceCoverage} from '../server/domain/cinematic/StoryPromptLanguage.js';
 import {compileStoryPromptPacket} from '../server/domain/cinematic/CinematicStoryPromptPacket.js';
 import {compileCinematicShotDocument} from '../server/domain/cinematic/CinematicShotDocumentCompiler.js';
 import {applyShotProposal, createShotProposal} from '../server/domain/cinematic/CinematicShotAuthoring.js';
@@ -44,6 +44,20 @@ test('embedded shot clocks widen the action row and cannot be reintroduced by tr
 });
 
 const image = assetId => ({assetId, imageUrl:`/owned/${assetId}`});
+test('Seedance keeps all three selected shots and excludes music even with scene sound', () => {
+  const {project,scene,shots} = fixture();
+  scene.audioIntent = 'Footsteps on the platform.';
+  const {text} = compileMergedStoryPrompt(project,scene,shots.map(shot => shot.id),'seedance');
+  const context = {sequenceFormat:'director-brief',selectedTiming:shots};
+  assert.equal(verifySequenceCoverage(text,context),text);
+  assert.throws(() => verifySequenceCoverage(text.replace(/(\[ACTION TIMELINE\][\s\S]*?)\nShot 2\n/, '$1\n'), context));
+  const single = compileStoryPromptPacket(project,scene,shots[0],
+    compileCinematicShotDocument(shots[0],scene,project.castAssignments),'seedance');
+  for (const prompt of [single.text,text]) {
+    assert.match(prompt, /\[AUDIO\]\nKeep only scripted voices/);
+    assert.match(prompt, /\[NEGATIVE\][\s\S]*ambient synth pads/);
+  }
+});
 test('single and merged shots attach their own camera-visible location', () => {
   const {project,scene,shots} = fixture();
   const interior = {...image('inside'), location:'Inn dining room'};

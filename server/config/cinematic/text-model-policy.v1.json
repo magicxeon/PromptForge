@@ -1,8 +1,13 @@
 {
   "schemaVersion": 1,
-  "version": 1,
+  "version": 2,
+  "continuityWriting": {
+    "model": "gpt-6.2-astra",
+    "minimumReasoningEffort": "medium",
+    "operations": ["full_story", "chapter_outline", "chapters", "scenes", "merge_shot_prompt"]
+  },
   "enhancement": {
-    "model": "gpt-6-sol",
+    "model": "gpt-6.2-sol",
     "fallbackModel": "gemini-3.8-flash",
     "fallbackReasoningEffort": "low",
     "reasoningEffort": "low",
@@ -11,7 +16,7 @@
     "maxOutputTokens": 8000
   },
   "storyPlan": {
-    "model": "gpt-6-sol",
+    "model": "gpt-6.2-sol",
     "fallbackModel": "gemini-3.8-flash",
     "reasoningEffort": "medium",
     "generationTimeoutMs": 120000,

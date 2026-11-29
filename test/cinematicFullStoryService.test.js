@@ -92,7 +92,8 @@ test('refinement patches direction only and can return the original draft verbat
     policyLoader:()=>({enabled:true,provider:'openai',model:'fixture'}),availabilityPolicy:{assertAvailable(){}},
     providerFactory:()=>({refineStoryPrompt:async request=>{
       assert.equal(request.source,source);
-      assert.equal(request.model,settings.modelId);
+      assert.equal(request.model,'gpt-6.2-astra');
+      assert.equal(request.reasoningEffort,'medium');
       assert.deepEqual(request.context.selectedTiming,context.selectedTiming);
       assert.ok(request.context.editorialInstructions.includes(skill.instruction));
       assert.deepEqual(request.lines.filter(line=>line.editable).map(line=>line.id),[4,7]);
@@ -195,7 +196,7 @@ test('quoted dialogue echoed in art direction is translated as a cue reference a
   });
 });
 
-test('the selected project writer receives the selected skill instructions and is recorded in provenance', async () => {
+test('manuscript writing uses Astra medium and preserves the project skill instructions', async () => {
   const calls = [];
   const service = new CinematicFullStoryService({
     policyLoader: () => ({ enabled: true, provider: 'openai', model: 'previous-default', reasoningEffort: 'none' }),
@@ -209,13 +210,13 @@ test('the selected project writer receives the selected skill instructions and i
     const writingSettings = { modelId, skillIds: ['story-structure'] };
     const result = await service.propose({ storyBrief: 'An innkeeper finds a letter.', writingSettings });
     const submitted = calls.at(-1);
-    assert.equal(submitted.model, modelId);
-    assert.equal(submitted.reasoningEffort, modelId === 'gpt-6-luna' ? 'none' : 'low');
+    assert.equal(submitted.model, 'gpt-6.2-astra');
+    assert.equal(submitted.reasoningEffort, 'medium');
     assert.deepEqual(submitted.context.editorialInstructions, resolveWritingPreferences(writingSettings).skillInstructions);
-    assert.equal(result.provenance.model, modelId);
+    assert.equal(result.provenance.model, 'gpt-6.2-astra');
   }
   await service.propose({ storyBrief: 'Another story.' });
-  assert.equal(calls.at(-1).model, 'previous-default');
+  assert.equal(calls.at(-1).model, 'gpt-6.2-astra');
   assert.equal(calls.at(-1).context.editorialInstructions, undefined);
 });
 

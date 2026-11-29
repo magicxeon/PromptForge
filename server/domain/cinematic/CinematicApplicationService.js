@@ -5,7 +5,7 @@ import { cinematicStoryboardPromptComposer } from './CinematicStoryboardPromptCo
 import { createManualStoryboardScene, normalizeManualStoryboard } from './CinematicManualStoryboard.js';
 import { normalizeStoryboardRenderStyle } from './CinematicStoryboardRenderStyle.js';
 import { sceneEnvironmentContext, sceneEnvironmentSources, shotEnvironmentSource, storeSceneEnvironmentSource, normalizeCinematicSceneReference } from './CinematicSceneEnvironment.js';
-import { normalizeStoryIntent, storyAuthoringConfiguration } from '../../config/cinematicStoryConfiguration.js';
+import { continuityWritingOverride, normalizeStoryIntent, storyAuthoringConfiguration } from '../../config/cinematicStoryConfiguration.js';
 import { cinematicWorkflowPolicy, resolveCinematicRewampExposure } from '../../config/cinematicRewampConfiguration.js';
 import { normalizeCastMode, resolveShotCastIds, resolveShotLookIds } from './CinematicCastCoverage.js';
 import { extractAuthorDirection } from './StoryboardKeyframeContractCompiler.js';
@@ -214,7 +214,8 @@ export class CinematicApplicationService {
     const writingPreferences = ['full_story','chapters','chapter_outline','scenes','shots'].includes(operation) && root.writingSettings
       ? resolveWritingPreferences(withStorySkillOverride(root.writingSettings,input.skillIdsOverride),operation,
         {projectTitle:project.title,fullStory:story?.content,chapterStory:project.chapterStory,scene,instruction:input.instruction}) : null;
-    const model = writingPreferences?.modelId || policy.model;
+    const modelOperation = operation === 'shots' && input.purpose === 'merge_shot_prompt' ? input.purpose : operation;
+    const model = continuityWritingOverride(modelOperation, policy.reasoningEffort)?.model || writingPreferences?.modelId || policy.model;
     return { model, maxOutputTokens, callCount, continuationInputBytes, source: {
       projectId, projectVersion: project.version, rootId, rootVersion: root.version,
       title: project.title, settings: project.setup, fullStory: story?.content || '',
@@ -1112,7 +1113,7 @@ export class CinematicApplicationService {
     }
     await beforeDispatch?.();
     return this.fullStoryService.translateStoryPrompt(source,cues,writingSettings,findings,
-      input.template === 'seedance' ? context : undefined,narrative);
+      input.template === 'seedance' ? context : undefined,narrative,shots.length > 1 ? 'sequence' : 'shot');
   }
 
   async proposeShots(projectId, sceneId, input, actorContext, { beforeDispatch } = {}) {
