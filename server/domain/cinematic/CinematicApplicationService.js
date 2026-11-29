@@ -1244,7 +1244,11 @@ export class CinematicApplicationService {
       throw new CinematicError('cinematic_shot_instruction_required', 'Describe the requested Shot revision in at most 2000 characters.', 400);
     }
     const pending = [...project.shotProposals].reverse().find(item => item.sceneId === sceneId && item.status === 'pending_review');
-    if (pending) throw new CinematicError('cinematic_shot_proposal_pending', 'Review or discard the pending Shot proposal before generating another.', 409);
+    const draftOnly = input.purpose === 'draft_single_shot';
+    if (draftOnly && (targetShot || typeof input.instruction !== 'string' || input.instruction.length > 2000)) {
+      throw new CinematicError('cinematic_shot_instruction_required', 'Use at most 2000 characters for the new Shot direction.', 400);
+    }
+    if (pending && !draftOnly) throw new CinematicError('cinematic_shot_proposal_pending', 'Review or discard the pending Shot proposal before generating another.', 409);
     const orderedScenes = [...project.scenes].sort((left, right) => Number(left.orderKey) - Number(right.orderKey));
     const sceneIndex = orderedScenes.findIndex(item => item.id === sceneId);
     const characterIds = new Set(scene.castAssignmentIds || []);
@@ -1282,9 +1286,16 @@ export class CinematicApplicationService {
       nextScene: orderedScenes[sceneIndex + 1] || null,
       characters,
       currentShots: targetShot ? [targetShot] : scene.shots,
-      revisionInstruction: targetShot ? input.instruction : '',
-      maximumShots: targetShot ? 1 : cinematicWorkflowPolicy.authoring.generatedShotMaximumPerScene
+      revisionInstruction: draftOnly
+        ? 'Draft one new Shot to append to the existing sequence. Use the overall Scene, cast, and existing Shots for continuity. ' + input.instruction
+        : targetShot ? input.instruction : '',
+      appendSingleShot: draftOnly,
+      maximumShots: targetShot || draftOnly ? 1 : cinematicWorkflowPolicy.authoring.generatedShotMaximumPerScene
     });
+    if (draftOnly) {
+      const proposal = createShotProposal({ sceneId, shots: generated.shots, allowedCharacterIds: characters.map(item => item.id), maximumShots: 1 });
+      return { draft: proposal.shots[0] };
+    }
     return this.seriesService.mutateWithCharacterProjection(projectId, actorContext, (current, root, _projects, chapters) => {
       assertExpectedVersion(current, input?.expectedVersion);
       if (episode.sourceKey !== continuitySourceKey(chapters) || (episode.canon?.revisionId || null) !== (root.confirmedFullStoryVersionId || null)) {
@@ -1380,6 +1391,7 @@ export class CinematicApplicationService {
       assertExpectedVersion(project, input?.expectedVersion);
       const result = createManualAuthoringShot(project, sceneId, {
         establishing: input.establishing === true,
+        draft: input.draft,
         maximumShots: cinematicWorkflowPolicy.authoring.generatedShotMaximumPerScene
       });
       project.commandReceipts ||= [];

@@ -240,6 +240,7 @@
   "reviewShots": "ตรวจข้อเสนอช็อต",
   "proposeShots": "ให้ AI เสนอช็อต",
   "addShot": "เพิ่มช็อต",
+  "newShot": {"ai":"ให้ AI ช่วยเขียน","manual":"เขียนเอง","instruction":"อยากให้ช็อตนี้เห็นอะไร (ไม่บังคับ)","generate":"ร่างหนึ่งช็อตจากซีนนี้","generating":"กำลังอ่านซีนและร่างช็อต…","title":"ชื่อช็อต"},
   "sceneTitle": "ซีน {{index}} · {{name}}",
   "shotTitle": "ช็อต {{index}} · {{name}}",
   "seconds": "{{n}} วินาที",

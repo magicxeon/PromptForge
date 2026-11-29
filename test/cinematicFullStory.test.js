@@ -648,6 +648,25 @@ test('Story prompt variants survive a reload independently and only save against
     framed.references.map(({number,name,role,assetId})=>({number,name,role,assetId})));
 });
 
+test('single Shot preview leaves the scene intact until the edited draft is saved', async t => {
+  const {service,project} = await fixture(t);
+  const created = await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:'preview-scene'},actor);
+  const {scene} = created;
+  const expectedVersion = created.project.version;
+  const {draft} = await service.proposeShots(project.id,scene.id,{expectedVersion,purpose:'draft_single_shot',instruction:''},actor);
+  const beforeSave = await service.getProject(project.id,actor);
+  assert.equal(beforeSave.version,expectedVersion);
+  assert.equal(beforeSave.scenes[0].shots.length,0);
+  assert.equal(beforeSave.shotProposals.length,0);
+  const input = {expectedVersion,idempotencyKey:'save-preview',draft:{...draft,title:'Edited title'}};
+  const result = await service.createManualShot(project.id,scene.id,input,actor);
+  assert.equal(result.shot.title,'Edited title');
+  assert.equal(result.shot.shotDocument,draft.shotDocument);
+  const replay = await service.createManualShot(project.id,scene.id,input,actor);
+  assert.equal(replay.shot.id,result.shot.id);
+  assert.equal(replay.project.scenes[0].shots.length,1);
+});
+
 test('Shot proposal uses only the enabled saved scene looksheet and resolves it before dispatch', async t => {
   const {service,project,repository} = await fixture(t);
   const created = await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:'visual-scene'},actor);

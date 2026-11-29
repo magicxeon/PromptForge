@@ -7,6 +7,7 @@ import {createCinematicManualShot} from "../../../../../web/src/features/cinemat
 import {arrangeStoryShots, setStorySceneCompletion, setStoryShotCompletion} from "../../../../../web/src/features/cinematic/api/cinematicApi";
 import type {RunWriting} from "../data/useStoryWorkspace";
 import {SceneShotEditDialog} from "./SceneShotEditDialog";
+import {AddShotDialog} from "./AddShotDialog";
 import {ShotPromptDialog} from "./ShotPromptDialog";
 import {ShotCardPrompt} from "./ShotCardPrompt";
 import {SceneStage} from "./SceneStage";
@@ -36,6 +37,7 @@ export function ScenePanel({project,scene,index,episodeNumber,run,back,pending,r
   const [promptId, setPromptId] = useState<string>();
   const [removal,setRemoval] = useState<{id:string; title:string; version:number}>();
   const [removing,setRemoving] = useState(false);
+  const [adding,setAdding] = useState(false);
   const shots=[...scene.shots].sort((a,b)=>a.orderKey-b.orderKey);
   async function reorderShot(from:number, to:number) {
     const movingId = shots[from].id;
@@ -82,14 +84,7 @@ export function ScenePanel({project,scene,index,episodeNumber,run,back,pending,r
   const propose = <button className={needsProposal ? "primary-button" : undefined} onClick={()=>{if(reviewScene && !pending)setEdit("scene");else void requestShots();}}>
     {reviewScene && !pending ? <Pencil size={15} aria-hidden/> : <Sparkles size={15} aria-hidden/>}{t(pending?"reviewShots":reviewScene?"reviewSceneBeforeShots":"proposeShots")}
   </button>;
-  const add = <button className={needsProposal ? undefined : "primary-button"} onClick={()=>void run(async()=>{
-    const result = await createCinematicManualShot(project.id,scene.id,project.version,crypto.randomUUID());
-    if (result.shot) {
-      if (stage !== "shots") showStage("shots");
-      setEdit(result.shot.id);
-    }
-    return result;
-  })}><Plus size={16} aria-hidden/>{t("addShot")}</button>;
+  const add = <button className={needsProposal ? undefined : "primary-button"} onClick={()=>setAdding(true)}><Plus size={16} aria-hidden/>{t("addShot")}</button>;
   return <article>
     <header className="story-scene-header">
       <button className="story-scene-back" onClick={back}><ChevronLeft size={16} aria-hidden/>{t("stage.backToScenes")}</button>
@@ -206,6 +201,8 @@ export function ScenePanel({project,scene,index,episodeNumber,run,back,pending,r
         </div>
       </li>;
     })}</ol></MergedStoryShots></>}
+    {adding && <AddShotDialog key={scene.id} project={project} scene={scene} skills={skills} run={run} error={error}
+      onClose={()=>setAdding(false)} onSaved={()=>{setAdding(false); if(stage!=="shots") showStage("shots");}}/>}
     {removal && <Dialog label={labels("deleteShot")} onClose={()=>{if(!removing)setRemoval(undefined);}}>
       <div className="story-dialog"><h2>{labels("deleteShot")}</h2>
         <p>{labels("deleteShotConfirm",{name:removal.title})}</p>

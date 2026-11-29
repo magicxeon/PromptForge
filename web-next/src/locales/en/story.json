@@ -240,6 +240,7 @@
   "reviewShots": "Review shot proposal",
   "proposeShots": "Suggest shots with AI",
   "addShot": "Add shot",
+  "newShot": {"ai":"Write with AI","manual":"Write manually","instruction":"What should this shot show? (optional)","generate":"Draft one shot from this scene","generating":"Reading the scene and drafting a shot…","title":"Shot title"},
   "sceneTitle": "Scene {{index}} · {{name}}",
   "shotTitle": "Shot {{index}} · {{name}}",
   "seconds": "{{n}} sec",

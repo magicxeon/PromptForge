@@ -325,7 +325,7 @@ export class CinematicFullStoryService {
           next: normalizeAdjacentScene(input.nextScene)
         },
         characters: normalizeCharacterList(input.characters, 24),
-        currentShots: normalizeShotList(input.currentShots, maximumShots),
+        currentShots: normalizeShotList(input.currentShots, input.appendSingleShot ? cinematicWorkflowPolicy.authoring.generatedShotMaximumPerScene : maximumShots),
         continuity: input.continuity || null,
         revisionInstruction: boundedText(input.revisionInstruction, cinematicWorkflowPolicy.authoring.fullStoryInstructionMaximumCharacters),
         maximumShots

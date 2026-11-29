@@ -1,7 +1,7 @@
 import { apiRequest } from '../../../lib/api/apiClient';
 import {z} from 'zod';
 import { apiRequestWithProgress } from '../../../lib/api/apiClient';
-import { mergedStoryWritingResultSchema } from '../schemas/cinematicSchemas';
+import { cinematicShotOutlineSchema, mergedStoryWritingResultSchema } from '../schemas/cinematicSchemas';
 import type {CinematicProductionPlan, StoryCharacterDetails} from '../schemas/cinematicSchemas';
 import { withCinematicWritingQuote } from './cinematicWritingBilling';
 import { cinematicChapterProposalMutationSchema, cinematicManualSceneMutationSchema, cinematicManualShotMutationSchema, cinematicSceneProposalMutationSchema, cinematicSeriesMutationSchema, cinematicSeriesWorkspaceSchema, cinematicSharedCharacterMutationSchema, cinematicShotDocumentMutationSchema, cinematicShotProposalMutationSchema } from '../schemas/cinematicSeriesSchemas';
@@ -166,7 +166,19 @@ export function discardCinematicShotProposal(projectId: string, sceneId: string,
   });
 }
 
-export function createCinematicManualShot(projectId: string, sceneId: string, expectedVersion: number, idempotencyKey: string, options?: {establishing: true}) {
+const singleShotDraftSchema = cinematicShotOutlineSchema.extend({
+  environmentAssetId:z.string().optional(),
+  summary:z.object({th:z.string(),en:z.string()}).optional()
+});
+export type SingleShotDraft = z.infer<typeof singleShotDraftSchema>;
+export function draftCinematicShot(projectId:string, sceneId:string, expectedVersion:number, instruction:string, skillIdsOverride:string[]) {
+  const input={purpose:'draft_single_shot',expectedVersion,instruction,skillIdsOverride};
+  const schema=z.object({draft:singleShotDraftSchema});
+  return withCinematicWritingQuote({projectId,sceneId,operation:'shots',input,resultSchema:schema},
+    body=>apiRequest(`/api/cinematic/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/shot-proposals`,{method:'POST',body,schema}));
+}
+
+export function createCinematicManualShot(projectId: string, sceneId: string, expectedVersion: number, idempotencyKey: string, options?: {establishing: true} | {draft:SingleShotDraft}) {
   return apiRequest(`/api/cinematic/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/manual-shots`, {
     method: 'POST', body: { expectedVersion, idempotencyKey, ...options }, schema: cinematicManualShotMutationSchema
   });

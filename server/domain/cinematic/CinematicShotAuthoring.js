@@ -126,7 +126,7 @@ export function discardShotProposal(project, sceneId, proposalId, now = new Date
   return proposal;
 }
 
-export function createManualShot(project, sceneId, { maximumShots = 20, establishing = false } = {}, now = new Date().toISOString()) {
+export function createManualShot(project, sceneId, { maximumShots = 20, establishing = false, draft } = {}, now = new Date().toISOString()) {
   ensureShotAuthoring(project);
   const scene = findScene(project, sceneId);
   const suggestion = establishing ? scene.productionPlan?.establishingSuggestion : '';
@@ -136,7 +136,12 @@ export function createManualShot(project, sceneId, { maximumShots = 20, establis
   if (scene.shots.length >= maximumShots) fail('cinematic_shot_limit', `A Scene supports at most ${maximumShots} Shots.`, 409);
   const index = scene.shots.length;
   const durationMs = wholeShotDuration(Number(scene.durationMs || 5000) / (index + 1));
-  const outline = normalizeShotOutline({
+  if (draft !== undefined && (establishing || typeof draft?.title !== 'string' || !draft.title.trim() || draft.title.length > 120
+    || typeof draft.shotDocument !== 'string' || !draft.shotDocument.trim() || !Array.isArray(draft.characterIds)
+    || !Number.isInteger(draft.durationMs) || draft.durationMs < 1000 || draft.durationMs > 20000 || draft.durationMs % 1000)) {
+    fail('cinematic_shots_invalid', 'A Shot needs a title, a document and a whole-second duration between 1 and 20 seconds.');
+  }
+  const outline = normalizeShotOutline(draft ?? {
     title: suggestion ? suggestion.slice(0, 120) : `Shot ${index + 1}`,
     purpose: suggestion || scene.objective || scene.synopsis || scene.storyChange || '',
     durationMs,
