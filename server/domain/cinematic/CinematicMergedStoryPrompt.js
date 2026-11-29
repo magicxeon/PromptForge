@@ -89,11 +89,13 @@ export function compileMergedStoryPrompt(project, scene, shotIds, template) {
   const direction = projectVideoDirection(project);
   const aspect = project.writingSettings?.direction?.aspectRatio || project.aspectRatio || project.setup?.aspectRatio;
   const seedance = template === 'seedance';
-  const setting = seedance ? lines(scene.location,scene.time,scene.weather)
-    : lines(scene.location, scene.time, scene.weather, scene.environmentPrompt, scene.synopsis || scene.storyChange);
   const selectedIds = ordered.map(shot=>shot.id);
   const parts = ordered.map((shot,index)=>prepareShot(project,scene,shot,index===0,seedance,selectedIds));
   const references = orderStoryPromptReferences(parts.flatMap(part=>part.references));
+  const locations = references.filter(reference => reference.role === 'location');
+  const commonLocation = locations.length > 1 ? '' : locations[0]?.name || scene.location;
+  const setting = seedance ? lines(commonLocation,scene.time,scene.weather)
+    : lines(commonLocation, scene.time, scene.weather, scene.environmentPrompt, scene.synopsis || scene.storyChange);
   const shots = [], cues = [], findings = [];
   let cursorMs = 0;
   const timing = ordered.map(shot => {
@@ -144,7 +146,9 @@ export function compileMergedStoryPrompt(project, scene, shotIds, template) {
       addDirection('CHARACTER IDENTIFICATION',[person.name, !seedance && person.role, ref && `Reference ${ref.number}`,
         !person.visible && 'Voice only, off-screen.'].filter(Boolean).join(' — '),index);
     }
-    addDirection('SCENE',part.scene,index);
+    const locationRef = locations.length > 1 && locations.find(location =>
+      part.references.some(reference => reference.role === 'location' && reference.assetId === location.assetId));
+    addDirection('SCENE',lines(locationRef ? `Reference ${locationRef.number} — ${locationRef.name}` : '', part.scene),index);
     if (seedance) fields.CAMERA.push(`Shot ${index + 1}`);
     fields.CAMERA.push(scoped(part.camera || (seedance && 'Frame the scripted action clearly.')));
     fields.CONTINUITY.push(scoped(part.continuity));

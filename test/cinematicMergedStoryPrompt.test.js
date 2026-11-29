@@ -44,6 +44,26 @@ test('embedded shot clocks widen the action row and cannot be reintroduced by tr
 });
 
 const image = assetId => ({assetId, imageUrl:`/owned/${assetId}`});
+test('single and merged shots attach their own camera-visible location', () => {
+  const {project,scene,shots} = fixture();
+  const interior = {...image('inside'), location:'Inn dining room'};
+  const exterior = {...image('outside'), location:'Inn exterior'};
+  scene.environmentSources = [interior, exterior];
+  scene.approvedEnvironmentSource = interior;
+  shots[0].environmentAssetId = exterior.assetId;
+  shots[1].environmentAssetId = interior.assetId;
+  const single = () => compileStoryPromptPacket(project,scene,shots[0],
+    compileCinematicShotDocument(shots[0],scene,project.castAssignments),'seedance');
+  const locationIds = packet => packet.references.filter(ref=>ref.role==='location').map(ref=>ref.assetId);
+  assert.deepEqual(locationIds(single()), ['outside']);
+  const merged = compileMergedStoryPrompt(project,scene,['s1','s2'],'seedance');
+  assert.deepEqual(locationIds(merged).sort(), ['inside','outside']);
+  delete shots[0].environmentAssetId;
+  shots[0].shotDocument = 'ฉาก\nด้านนอกโรงเตี๊ยม';
+  assert.deepEqual(locationIds(single()), ['outside']);
+  scene.environmentReferenceEnabled = false;
+  assert.deepEqual(locationIds(single()), []);
+});
 test('editing a shot in an uncast scene preserves references to actors in its opening', () => {
   const {project,scene,shots} = fixture();
   scene.castAssignmentIds = [];

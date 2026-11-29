@@ -181,6 +181,7 @@ export async function withCinematicWritingQuote<T>({ projectId, operation, input
       return result;
     } catch (error) {
       if (!quote.id) throw error;
+      if (error instanceof ApiError && error.status === 403 && error.code === 'auth_development_action_unavailable') throw error;
       if (error instanceof ApiError && error.code === 'cinematic_writing_quote_required') {
         removeCinematicWritingReceipt(actorId, quote.id);
         throw error;

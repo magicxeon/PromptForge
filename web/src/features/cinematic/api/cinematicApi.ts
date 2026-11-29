@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cinematicLookRemovalImpactSchema } from '../schemas/cinematicSchemas';
+import { cinematicLookRemovalImpactSchema, missingShotPlansSchema } from '../schemas/cinematicSchemas';
 import {
   cinematicClipBundleSchema,
   cinematicPromptPreflightSchema,
@@ -157,6 +157,18 @@ export function proposeCinematicFullStory(projectId: string, expectedVersion: nu
     apiRequest(`${cinematicApiPaths.project(projectId)}/full-story/proposals`, {
       method: 'POST', body, schema: cinematicFullStoryProposalSchema
     }));
+}
+
+const canonPlanReport = z.object({updatedShotPlans:missingShotPlansSchema,reviewVersion:z.number()});
+const canonReviewResult = z.union([
+  canonPlanReport.extend({plansOnly:z.literal(true)}),
+  cinematicFullStoryProposalSchema.merge(canonPlanReport)
+]);
+
+export function reviewCinematicCanon(projectId:string, expectedVersion:number) {
+  return withCinematicWritingQuote({projectId,operation:'full_story',resultSchema:canonReviewResult,
+    input:{expectedVersion,revisionInstruction:'',purpose:'sync_canon'}},body =>
+    apiRequest(`${cinematicApiPaths.project(projectId)}/full-story/proposals`,{method:'POST',body,schema:canonReviewResult}));
 }
 
 export function saveCinematicFullStoryRevision(projectId: string, input: {
@@ -563,7 +575,7 @@ export function reorderCinematicSceneShots(projectId: string, sceneId: string, i
 }
 
 export function arrangeStoryShots(projectId: string, sceneId: string, expectedVersion: number,
-  shotArrangement: {shotIds: string[]} | {move: {shotId: string; destinationSceneId: string}}) {
+  shotArrangement: {shotIds: string[]} | {move: {shotId: string; destinationSceneId: string}} | {removeShotId:string}) {
   return apiRequest(`${cinematicApiPaths.project(projectId)}/scenes/${encodeURIComponent(sceneId)}`, {
     method: 'PATCH', body: {expectedVersion, shotArrangement}, schema: z.object({project: cinematicProjectSchema})
   });

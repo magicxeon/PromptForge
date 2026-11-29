@@ -12,7 +12,7 @@ test('scene sections report completed work, carry the ending, and retain episode
     availabilityPolicy:{assertAvailable(){}},
     providerFactory:()=>({async generateCinematicChapterScenes({context}){
       calls.push(context);
-      return {scenes:rejectSecond && context.section.number===2 ? [] : [{sourceStartParagraph:1,exitState:'Closing beat'}],
+      return {scenes:rejectSecond && context.section.number===2 ? [] : [{sourceStartParagraph:1,exitState:'Closing beat',location:'Harbor',time:'Dawn'}],
         usage:{input_tokens:7,output_tokens:3}};
     }})
   });
@@ -21,6 +21,8 @@ test('scene sections report completed work, carry the ending, and retain episode
   const proposal=await service.proposeScenes(input);
   assert.deepEqual(calls.map(call=>call.chapter.story),[lines.slice(0,2).join('\n'),lines.slice(2).join('\n')]);
   assert.equal(calls[1].section.previousEnding,'Closing beat');
+  assert.equal(calls[1].section.previousScene.location,'Harbor');
+  assert.equal(calls[1].section.previousScene.time,'Dawn');
   assert.deepEqual(proposal.scenes.map(scene=>scene.sourceStartParagraph),[1,3]);
   assert.equal(proposal.provenance.usage.outputTokens,6);
   assert.deepEqual(progress,[[0,2],[1,2],[2,2]]);
@@ -127,8 +129,11 @@ test('the shot writer receives directing skills by approved events and destinati
   ]) {
     const direction={...storyDirection.defaults,visualStyle:'korean',destination};
     await service.proposeShots({scene:{synopsis:'An encounter',lighting:'Practical window',audioIntent:'Quiet',sceneEvents:events},
+      previousScene:{location:'Harbor',time:'Dawn'},
       writingSettings:{modelId:null,skillIds:[],direction}});
     assert.equal(context.scene.lighting,'Practical window');
+    assert.equal(context.adjacentScenes.previous.location,'Harbor');
+    assert.equal(context.adjacentScenes.previous.time,'Dawn');
     assert.equal(context.scene.audioIntent,'Quiet');
     assert.equal(context.directing.setup.visualStyle,'korean');
     const ids=context.directing.skills.map(rule=>rule.id);

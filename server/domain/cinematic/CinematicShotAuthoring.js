@@ -2,6 +2,7 @@ import { createPrefixedId } from '../../repositories/schemaVersioning.js';
 import {storySkillProvenance} from './StorySkillProvenance.js';
 import { cinematicWorkflowPolicy } from '../../config/cinematicRewampConfiguration.js';
 import { resolveShotCastIds } from './CinematicCastCoverage.js';
+import {productionPlanFields} from './CinematicProductionPlan.js';
 
 const SOURCES = new Set(['manual', 'ai_proposal', 'restored', 'legacy']);
 const SHOT_DOCUMENT_MAXIMUM = cinematicWorkflowPolicy.authoring.shotDocumentMaximumCharacters;
@@ -66,6 +67,7 @@ export function applyShotProposal(project, sceneId, proposalId, now = new Date()
       ...(current.speakerBindings || []).filter(binding => !binding.visible && !outline.characterIds.includes(binding.castAssignmentId))
     ] : undefined;
     updateShotDocument(project, sceneId, current.id, { ...outline, speakerBindings, expectedShotVersion: current.version, source: 'ai_proposal' }, now);
+    current.environmentAssetId = outline.environmentAssetId || null;
     if (proposal.shots[0].summary) current.summary = proposal.shots[0].summary;
     else delete current.summary;
     current.sourceShotProposalId = proposal.id;
@@ -83,6 +85,7 @@ export function applyShotProposal(project, sceneId, proposalId, now = new Date()
       ...retainedFields,
       ...shotDocumentFields(outline, index, proposal),
       ...(current.authorDirectedFields?.includes('cameraDirectionNotes') && {cameraDirectionNotes:current.cameraDirectionNotes}),
+      ...(current.authorDirectedFields?.includes('productionPlan') && {productionPlan:current.productionPlan}),
       id: current.id,
       version: Number(current.version || 1) + 1,
       shotDocumentVersion: Number(current.shotDocumentVersion || 0) + 1,
@@ -123,23 +126,37 @@ export function discardShotProposal(project, sceneId, proposalId, now = new Date
   return proposal;
 }
 
-export function createManualShot(project, sceneId, { maximumShots = 20 } = {}, now = new Date().toISOString()) {
+export function createManualShot(project, sceneId, { maximumShots = 20, establishing = false } = {}, now = new Date().toISOString()) {
   ensureShotAuthoring(project);
   const scene = findScene(project, sceneId);
+  const suggestion = establishing ? scene.productionPlan?.establishingSuggestion : '';
+  if (establishing && (!suggestion || scene.shots.some(item => item.productionPlan?.kind === 'establishing'))) {
+    fail('cinematic_establishing_shot_unavailable', 'This Scene has no pending establishing Shot suggestion.', 409);
+  }
   if (scene.shots.length >= maximumShots) fail('cinematic_shot_limit', `A Scene supports at most ${maximumShots} Shots.`, 409);
   const index = scene.shots.length;
   const durationMs = wholeShotDuration(Number(scene.durationMs || 5000) / (index + 1));
   const outline = normalizeShotOutline({
-    title: `Shot ${index + 1}`,
-    purpose: scene.objective || scene.synopsis || scene.storyChange || '',
+    title: suggestion ? suggestion.slice(0, 120) : `Shot ${index + 1}`,
+    purpose: suggestion || scene.objective || scene.synopsis || scene.storyChange || '',
     durationMs,
-    shotDocument: createShotDocumentTemplate(scene, durationMs),
+    shotDocument: createShotDocumentTemplate(scene, durationMs, suggestion),
+    ...(establishing && {productionPlan:{
+      importance:'supporting', reason:'The opening orients the viewer after the change of place or time.',
+      kind:'establishing', model:'standard', modelReason:'The opening can establish the setting in a single view.',
+      establishingSuggestion:''
+    }}),
     characterIds: scene.castMode === 'none' ? [] : scene.castAssignmentIds || []
   }, index, new Set(scene.castAssignmentIds || []));
   const shot = shotFromOutline(outline, index, { id: null }, scene, now);
   shot.source = 'manual';
   shot.shotPlanningStatus = 'draft';
-  scene.shots.push(shot);
+  if (establishing) {
+    scene.shots.sort((left, right) => left.orderKey - right.orderKey);
+    scene.shots.unshift(shot);
+    scene.shots.forEach((item, position) => { item.orderKey = position + 1; });
+    scene.productionPlan = {...scene.productionPlan, establishingSuggestion:''};
+  } else scene.shots.push(shot);
   scene.shotOrder = scene.shots.map(item => item.id);
   scene.durationMs = scene.shots.reduce((total, item) => total + Number(item.durationMs || 0), 0);
   scene.version = Number(scene.version || 1) + 1;
@@ -205,6 +222,14 @@ export function updateShotDocument(project, sceneId, shotId, input, now = new Da
     }));
   }
   if (input.videoPromptOverride !== undefined) writeShotPromptOverride(shot, input.videoPromptOverride);
+  if (input.productionPlan !== undefined) {
+    const {productionPlan} = productionPlanFields(input.productionPlan);
+    const authored = shot.authorDirectedFields || [];
+    if (input.source !== 'ai_proposal' && JSON.stringify(productionPlan) !== JSON.stringify(shot.productionPlan)) {
+      shot.authorDirectedFields = [...new Set([...authored, 'productionPlan'])];
+    }
+    if (input.source !== 'ai_proposal' || !authored.includes('productionPlan')) shot.productionPlan = productionPlan;
+  }
   if (input.cameraDirectionNotes !== undefined) {
     const notes = input.cameraDirectionNotes.trim();
     const authored = shot.authorDirectedFields || [];
@@ -264,12 +289,12 @@ export function resolveShotDocument(shot, scene, cast = []) {
   return parts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function createShotDocumentTemplate(scene, durationMs) {
+export function createShotDocumentTemplate(scene, durationMs, opening = '') {
   const duration = formatSeconds(durationMs);
   return [
     'ระยะเวลาช็อต', `${duration} วินาที`, '',
     'ฉาก', text(scene?.synopsis || scene?.storyChange, 4000), '',
-    'ภาพเปิด', '', '',
+    'ภาพเปิด', opening, '',
     'กล้อง', '', '',
     'สไตล์ภาพและแสง', '', '',
     'การแสดงตามช่วงเวลา', `[0.0-${duration} sec]`, '', '',
@@ -301,10 +326,12 @@ function shotDocumentFields(outline, index, proposal) {
     orderKey: index + 1,
     title: outline.title,
     purpose: outline.purpose,
+    environmentAssetId: outline.environmentAssetId || null,
     ...(outline.summary && {summary:outline.summary}),
     durationMs,
     shotDocument: withShotDuration(outline.shotDocument, durationMs),
     ...(outline.cameraDirectionNotes !== undefined && {cameraDirectionNotes:outline.cameraDirectionNotes}),
+    ...productionPlanFields(outline.productionPlan),
     source: 'ai_proposal',
     sourceShotProposalId: proposal.id || null,
     castAssignmentIds: outline.characterIds
@@ -320,7 +347,9 @@ function normalizeShotOutline(value, index, allowedCharacterIds) {
   return {
     title: text(value?.title, 120) || `Shot ${index + 1}`,
     purpose: text(value?.purpose, 1000),
+    environmentAssetId: text(value?.environmentAssetId, 160),
     ...(value?.cameraDirectionNotes !== undefined && {cameraDirectionNotes:text(value.cameraDirectionNotes,2000)}),
+    ...productionPlanFields(value?.productionPlan),
     summary: value?.summary?.th && value?.summary?.en
       ? {th:text(value.summary.th,600),en:text(value.summary.en,600)} : undefined,
     durationMs,
@@ -330,7 +359,7 @@ function normalizeShotOutline(value, index, allowedCharacterIds) {
   };
 }
 
-function hasProductionEvidence(project, shot) {
+export function hasProductionEvidence(project, shot) {
   return Boolean(shot.approvedStoryboardSource || shot.approvedStoryboardAttemptId || shot.approvedVideoAttemptId
     || (project.generationAttempts || []).some(attempt => attempt.shotId === shot.id));
 }

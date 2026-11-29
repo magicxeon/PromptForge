@@ -8,6 +8,25 @@ export function sceneEnvironmentSources(scene) {
   return source ? [{ ...source, location: source.location || scene.location || scene.title }] : [];
 }
 
+export function shotEnvironmentSource(scene, shot) {
+  if (scene.environmentReferenceEnabled === false) return null;
+  const sources = sceneEnvironmentSources(scene);
+  const selected = sources.find(source => source.assetId === shot?.environmentAssetId);
+  if (selected) return selected;
+  if (sources.length > 1) {
+    const location = shot?.shotDocument?.match(/^(?:SCENE|ฉาก)(?=[\s:：])\s*[:：]?\s*([^\n]+)/im)?.[1]?.trim().toLowerCase();
+    const matches = sources.filter(source => source.location && location?.includes(source.location.trim().toLowerCase()));
+    if (matches.length === 1) return matches[0];
+    const viewMarkers = [/ด้านใน|ภายใน|\b(?:inside|interior)\b/i, /ด้านนอก|ภายนอก|\b(?:outside|exterior)\b/i];
+    const views = viewMarkers.filter(marker => marker.test(location || ''));
+    if (views.length === 1) {
+      const candidates = sources.filter(source => views[0].test(source.location || ''));
+      if (candidates.length === 1) return candidates[0];
+    }
+  }
+  return scene.approvedEnvironmentSource || sources[0] || null;
+}
+
 export function storeSceneEnvironmentSource(scene, source, input, select = true) {
   const sources = [...sceneEnvironmentSources(scene)];
   const index = sources.findIndex(item => item.assetId === source.assetId);

@@ -1,6 +1,7 @@
 import {useRef,useState} from "react";
 import {useTranslation} from "react-i18next";
-import {Check, ChevronLeft, CircleCheck, Pencil, Plus, Sparkles} from "lucide-react";
+import {Check, ChevronLeft, CircleCheck, Pencil, Plus, Sparkles, Trash2} from "lucide-react";
+import {Dialog} from "../../dub-sub/Dialog";
 import type {CinematicProject,CinematicScene} from "../../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 import {createCinematicManualShot} from "../../../../../web/src/features/cinematic/api/cinematicSeriesApi";
 import {arrangeStoryShots, setStorySceneCompletion, setStoryShotCompletion} from "../../../../../web/src/features/cinematic/api/cinematicApi";
@@ -11,6 +12,7 @@ import {ShotCardPrompt} from "./ShotCardPrompt";
 import {SceneStage} from "./SceneStage";
 import {StoryPromptStatus} from "./StoryPromptStatus";
 import {MergedStoryShots} from "./MergedStoryShots";
+import {ProductionMarks} from "./StoryProductionPlan";
 import "./staging.css";
 
 export function isSceneComplete(scene: CinematicScene) {
@@ -31,6 +33,8 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
   const scenes = [...project.scenes].sort((a,b) => a.orderKey-b.orderKey);
   const [moved, setMoved] = useState<{name:string; destination:CinematicScene}>();
   const [promptId, setPromptId] = useState<string>();
+  const [removal,setRemoval] = useState<{id:string; title:string; version:number}>();
+  const [removing,setRemoving] = useState(false);
   const shots=[...scene.shots].sort((a,b)=>a.orderKey-b.orderKey);
   async function reorderShot(from:number, to:number) {
     const movingId = shots[from].id;
@@ -56,6 +60,23 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
   const buttons=useRef(new Map<string,HTMLButtonElement>());
   const close=()=>{const id=edit;setEdit(null);requestAnimationFrame(()=>buttons.current.get(id||"")?.focus());};
   const needsProposal = !shots.length || pending;
+  const opening = scene.productionPlan?.establishingSuggestion?.trim();
+  const hasEstablishingShot = shots.some(item=>item.productionPlan?.kind==="establishing");
+  const openingLock = useRef(false);
+  async function acceptOpening() {
+    if (!opening || hasEstablishingShot || openingLock.current) return;
+    openingLock.current=true;
+    try {
+      await run(async()=>{
+        const result=await createCinematicManualShot(project.id,scene.id,project.version,`establishing-${scene.id}-${scene.version}`,{establishing:true});
+        if (result.shot) {
+          if (stage!=="shots") showStage("shots");
+          setEdit(result.shot.id);
+        }
+        return result;
+      });
+    } finally {openingLock.current=false;}
+  }
   const propose = <button className={needsProposal ? "primary-button" : undefined} onClick={()=>void requestShots()}>
     <Sparkles size={15} aria-hidden/>{t(pending?"reviewShots":"proposeShots")}
   </button>;
@@ -91,6 +112,11 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
         </button>
       </nav>
     </header>
+    <ProductionMarks plan={scene.productionPlan} scene/>
+    {opening && !hasEstablishingShot && <section className="story-scene-treatment story-plan-opening">
+      <h4>{t("stage.plan.suggestion")}</h4><p>{opening}</p>
+      <button type="button" onClick={()=>void acceptOpening()}><Plus size={15} aria-hidden/>{t("stage.plan.acceptOpening")}</button>
+    </section>}
     {scene.sourceChapterRevisionId&&scene.sourceChapterRevisionId!==project.activeChapterVersionId && <p role="status">{t("sourceChanged")}</p>}
     {stage==="staging"?<>
       <SceneStage project={project} scene={scene} run={run} aspectRatio={aspectRatio} editTreatment={()=>setEdit("scene")} error={error}/>
@@ -115,6 +141,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
         }} onClick={() => setEdit(shot.id)}>
           <strong>{t("shotTitle", {index: shotIndex + 1, name: shot.title})}</strong>
           <span className="story-shot-card-meta">
+            {shot.productionPlan ? <ProductionMarks plan={shot.productionPlan} compact/> : <small>{t("stage.plan.missing")}</small>}
             {t("seconds", {n: shot.durationMs / 1000})}
             <span className="story-shot-edit-label"><Pencil size={14} aria-hidden/>{t("editShot")}</span>
           </span>
@@ -134,6 +161,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
           <div className="story-shot-toolbar">
           <details className="story-shot-details">
           <summary>{t("shotDocument")}</summary>
+          {shot.productionPlan ? <ProductionMarks plan={shot.productionPlan}/> : <p>{t("stage.plan.missingHelp")}</p>}
           {shot.continuityEntry && <section><h5>{t("stage.start")}</h5><p>{shot.continuityEntry}</p></section>}
           {camera && <section className="story-shot-camera"><h5>{t("shotCamera")}</h5><p>{camera}</p></section>}
           {dialogue.length > 0 && <section className="story-shot-dialogue"><h5>{t("shotDialogue")}</h5>
@@ -166,11 +194,37 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
                   </div>
                 </div>
               </div>
+              <div className="story-arrange-footer">
+                <button type="button" className="story-shot-delete" onClick={() => setRemoval({id:shot.id,title:shot.title,version:project.version})}>
+                  <Trash2 size={16} aria-hidden="true"/>{labels("deleteShot")}
+                </button>
+              </div>
             </details></div>
           </div>
         </div>
       </li>;
     })}</ol></MergedStoryShots></>}
+    {removal && <Dialog label={labels("deleteShot")} onClose={()=>{if(!removing)setRemoval(undefined);}}>
+      <div className="story-dialog"><h2>{labels("deleteShot")}</h2>
+        <p>{labels("deleteShotConfirm",{name:removal.title})}</p>
+        {error && <p role="alert">{error}</p>}
+        <footer className="story-actions">
+          <button autoFocus disabled={removing} onClick={()=>setRemoval(undefined)}>{t("cancel")}</button>
+          <button className="story-shot-delete" disabled={removing} onClick={async ()=>{
+            setRemoving(true);
+            try {
+              await run(async ()=>{
+                const result = await arrangeStoryShots(project.id,scene.id,removal.version,{removeShotId:removal.id});
+                setRemoval(undefined);
+                const next = shots.find(item=>item.id!==removal.id);
+                requestAnimationFrame(()=>(buttons.current.get(next?.id || "scene") || buttons.current.get("scene"))?.focus({preventScroll:true}));
+                return result;
+              });
+            } finally {setRemoving(false);}
+          }}>{labels("deleteShot")}</button>
+        </footer>
+      </div>
+    </Dialog>}
     {(edit==="scene"||shot) && <SceneShotEditDialog key={edit} project={project} scene={scene} shot={shot} run={run} close={close} error={error}
       reviewPendingRevision={shot && pending ? ()=>{void requestShots();} : undefined}
       requestRevision={async instruction=>{if(await requestShots(shot?.id,instruction))close();}} max={shotLimit}/>}

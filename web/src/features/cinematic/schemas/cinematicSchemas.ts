@@ -126,6 +126,7 @@ const storyCharacterDetailsSchema = z.object({
 });
 export type StoryCharacterDetails = z.infer<typeof storyCharacterDetailsSchema>;
 
+export const missingShotPlansSchema = z.array(z.object({episode:z.string(),scene:z.string(),shot:z.string()}));
 export const cinematicFullStoryProposalSchema = z.object({
   proposalId: z.string().min(1),
   fullStory: z.string().min(1).max(50000),
@@ -147,6 +148,7 @@ export const cinematicFullStoryProposalSchema = z.object({
   warnings: z.array(z.string()).max(8),
   sourceKey:z.string().optional(),
   sourceTitles:z.array(z.string()).optional(),
+  missingShotPlans:missingShotPlansSchema.optional(),
   provenance: z.object({ ...writingSkillTrace, provider: z.string(), model: z.string(), responseId: z.string().nullable() }),
   billingStatus: z.enum(['qualification_no_charge', 'free', 'paid', 'settlement_pending']),
   writingOperationId: z.string().optional(), chargedCredits: z.number().nonnegative().optional()
@@ -196,7 +198,18 @@ export const cinematicChapterProposalSchema = z.object({
 export type CinematicChapterRevision = z.infer<typeof cinematicChapterRevisionSchema>;
 export type CinematicChapterProposal = z.infer<typeof cinematicChapterProposalSchema>;
 
+export const cinematicProductionPlanSchema = z.object({
+  importance: z.enum(['key','supporting']),
+  reason: z.string().max(1000),
+  kind: z.enum(['establishing','narrative','emotional','fight','effects']),
+  model: z.enum(['standard','seedance-2.5']),
+  modelReason: z.string().max(1000),
+  establishingSuggestion: z.string().max(1000)
+});
+export type CinematicProductionPlan = z.infer<typeof cinematicProductionPlanSchema>;
+
 export const cinematicSceneOutlineSchema = z.object({
+  productionPlan: cinematicProductionPlanSchema.optional(),
   sceneEvents:z.array(z.string()).optional(), lighting:z.string().optional(), audioIntent:z.string().optional(),
   blockingMap:z.string().max(2000).optional(),
   sourceStartParagraph:z.number().int().positive().optional(),sourceEndParagraph:z.number().int().positive().optional(),
@@ -235,6 +248,7 @@ export const cinematicSceneProposalSchema = z.object({
 export type CinematicSceneProposal = z.infer<typeof cinematicSceneProposalSchema>;
 
 export const cinematicShotOutlineSchema = z.object({
+  productionPlan: cinematicProductionPlanSchema.optional(),
   title: z.string().min(1).max(120),
   purpose: z.string().max(1000),
   durationMs: z.number().int().min(500).max(20000),
@@ -648,6 +662,7 @@ const savedStoryPromptSchema = z.object({
 });
 
 export const cinematicShotSchema = z.object({
+  productionPlan: cinematicProductionPlanSchema.optional(),
   storyContinuityFrame:z.object({sourceShotId:z.string(),imageUrl:z.string(),assetId:z.string()}).nullish(),
   storyOutfitIds: z.record(z.string(), z.string()).optional(),
   manualStoryboard: z.boolean().optional(),
@@ -771,6 +786,7 @@ export const mergedStoryWritingResultSchema = mergedStoryPromptSchema.extend({
 });
 
 export const cinematicSceneSchema = z.object({
+  productionPlan: cinematicProductionPlanSchema.optional(),
   storyOutfitIds: z.record(z.string(), z.string()).optional(),
   completedExternally: z.boolean().optional(),
   sceneEvents:z.array(z.string()).optional(),

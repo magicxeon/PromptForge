@@ -12,6 +12,7 @@ import {
   restoreChapterRevision
 } from './CinematicChapterAuthoring.js';
 import { scenePlanningProjection } from './CinematicSceneAuthoring.js';
+import { planFromSavedShot } from './CinematicProductionPlan.js';
 import { assertSiblingOrder, continuitySourceKey, isChapterProductionComplete, markChapterContinuityChanges } from './CinematicAuthoringContinuity.js';
 
 export function isCinematicProjectEditable(project) {
@@ -58,6 +59,32 @@ export class CinematicSeriesService {
     const data = await this.repository.readSeriesWorkspaceForActor(actor);
     const project = findProject(data, projectId);
     return canonSources(data, project);
+  }
+
+  fillMissingProductionPlans(projectId, expectedVersion, actor) {
+    return this.repository.mutateSeriesWorkspaceForActor(actor, data => {
+    const project = findProject(data, projectId);
+    assertVersion(project, expectedVersion);
+    canonSources(data, project);
+    const series = project.seriesMembership ? findSeries(data, project.seriesMembership.seriesId) : null;
+    const updatedShotPlans = [];
+    for (const episode of orderedChapterProjects(data, series, project)) {
+      if (!isCinematicProjectEditable(episode)) continue;
+      const before = updatedShotPlans.length;
+      for (const scene of episode.scenes || []) {
+        if (scene.completedExternally) continue;
+        for (const shot of scene.shots || []) {
+          if (shot.completed || shot.productionPlan) continue;
+          shot.productionPlan = planFromSavedShot(shot);
+          updatedShotPlans.push({
+            episode: episode.chapterTitle || episode.title, scene: scene.title, shot: shot.title
+          });
+        }
+      }
+      if (updatedShotPlans.length > before) touch(episode);
+    }
+    return {updatedShotPlans, reviewVersion: project.version};
+    });
   }
 
   deleteProductionProject(id, input, actor) {

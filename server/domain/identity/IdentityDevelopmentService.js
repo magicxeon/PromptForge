@@ -74,7 +74,7 @@ const liveWrites = [
   ['PATCH', /^\/api\/cinematic\/projects\/[\w-]+\/scenes\/[\w-]+\/environment$/],
   ['PUT', /^\/api\/cinematic\/projects\/[\w-]+\/shots\/[\w-]+\/storyboard-source$/],
   ['POST', /^\/api\/cinematic\/projects$/],
-  ['POST', /^\/api\/cinematic\/projects\/[\w-]+\/(?:writing\/quotes|full-story\/(?:proposals|revisions|confirm|chapters)|chapter-outline\/(?:proposals|approve)|scene-proposals|manual-scenes)$/],
+  ['POST', /^\/api\/cinematic\/projects\/[\w-]+\/(?:writing\/quotes|full-story\/(?:proposals|revisions|confirm|chapters)|chapter-outline\/(?:proposals|approve)|(?:scene|chapter)-proposals|manual-scenes)$/],
   ['POST', /^\/api\/cinematic\/projects\/[\w-]+\/(?:scene|chapter)-proposals\/[\w-]+\/(?:apply|discard)$/],
   ['POST', /^\/api\/cinematic\/projects\/[\w-]+\/scenes\/[\w-]+\/(?:manual-shots|shot-proposals(?:\/[\w-]+\/(?:apply|discard))?)$/],
   ['PATCH', /^\/api\/cinematic\/projects\/[\w-]+\/(?:writing-settings|chapter|scenes\/[\w-]+(?:\/shots\/[\w-]+\/document)?)$/],

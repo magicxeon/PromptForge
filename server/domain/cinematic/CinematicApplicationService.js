@@ -4,7 +4,7 @@ import {resolveWritingPreferences, validateWritingSettings, validateStoryDirecti
 import { cinematicStoryboardPromptComposer } from './CinematicStoryboardPromptComposer.js';
 import { createManualStoryboardScene, normalizeManualStoryboard } from './CinematicManualStoryboard.js';
 import { normalizeStoryboardRenderStyle } from './CinematicStoryboardRenderStyle.js';
-import { sceneEnvironmentContext, sceneEnvironmentSources, storeSceneEnvironmentSource, normalizeCinematicSceneReference } from './CinematicSceneEnvironment.js';
+import { sceneEnvironmentContext, sceneEnvironmentSources, shotEnvironmentSource, storeSceneEnvironmentSource, normalizeCinematicSceneReference } from './CinematicSceneEnvironment.js';
 import { normalizeStoryIntent, storyAuthoringConfiguration } from '../../config/cinematicStoryConfiguration.js';
 import { cinematicWorkflowPolicy, resolveCinematicRewampExposure } from '../../config/cinematicRewampConfiguration.js';
 import { normalizeCastMode, resolveShotCastIds, resolveShotLookIds } from './CinematicCastCoverage.js';
@@ -72,6 +72,7 @@ import {
   createShotProposal,
   discardShotProposal as discardShotAuthoringProposal,
   ensureShotAuthoring,
+  hasProductionEvidence,
   resolveShotDocument,
   updateShotDocument as updateShotAuthoringDocument,
   validatedShotPrompt,
@@ -508,15 +509,20 @@ export class CinematicApplicationService {
     const active = project.fullStoryVersions.find(item => item.id === project.activeFullStoryVersionId) || null;
     if (input?.purpose === 'sync_canon') {
       assertEditable(project);
-      const batch = canonBatch(project, await this.seriesService.canonBatchSources(projectId, actorContext));
-      if (!batch.changed.length) throw new CinematicError('cinematic_canon_no_changes', 'No saved episode changes to sync.', 409);
+      const chapters = await this.seriesService.canonBatchSources(projectId, actorContext);
+      const batch = canonBatch(project, chapters);
+      const report = await this.seriesService.fillMissingProductionPlans(projectId, project.version, actorContext);
+      if (!batch.changed.length) {
+        if (report.updatedShotPlans.length) return {...report, plansOnly: true};
+        throw new CinematicError('cinematic_canon_no_changes', 'No saved episode changes to sync.', 409);
+      }
       const result = await this.fullStoryService.propose({
         projectTitle: project.title, currentFullStory: active?.content || '', storyBrief: project.setup?.storyBrief,
         format: project.setup?.format, writingSettings: await this.projectWritingSettings(project, actorContext),
         continuity: {editedEpisodes:batch.changed, priorEpisodeSummary:project.setup?.priorEpisodeSummary},
         revisionInstruction: 'Revise the full canon in its original language using the saved episode edits. Preserve unrelated material. Separate objective truth, what each character knows, and when a secret is revealed. Do not invent resolutions or rewrite future episodes.'
       });
-      return {...result, sourceKey:batch.key, sourceTitles:batch.changed.map(chapter => chapter.title)};
+      return {...result, ...report, sourceKey:batch.key, sourceTitles:batch.changed.map(chapter => chapter.title)};
     }
     if (input?.purpose === 'story_direction') {
       assertEditable(project);
@@ -1123,8 +1129,8 @@ export class CinematicApplicationService {
       if (input.draft !== undefined && (typeof input.draft !== 'string' || input.draft.length > 1500)) {
         throw new CinematicError('cinematic_art_direction_invalid','Use up to 1500 characters for shot art direction.',400);
       }
-      const sceneImage = scene.environmentReferenceEnabled !== false && scene.approvedEnvironmentSource
-        ? await this.storyboardAssetService.sceneImageForShotPlanning(scene.approvedEnvironmentSource, actorContext) : undefined;
+      const setting = shotEnvironmentSource(scene, shot);
+      const sceneImage = setting ? await this.storyboardAssetService.sceneImageForShotPlanning(setting, actorContext) : undefined;
       await beforeDispatch?.();
       return this.fullStoryService.proposeShotArt({scene,shot:{...shot,artDirection:input.draft ?? shot.artDirection},sceneImage,writingSettings:withStorySkillOverride(project.writingSettings,input.skillIdsOverride),
         language:input.language === 'th' ? 'Thai' : 'English'});
@@ -1187,14 +1193,15 @@ export class CinematicApplicationService {
     }));
     const revision = (project.chapterVersions || []).find(item => item.id === project.activeChapterVersionId);
     const writingSettings = withStorySkillOverride(await this.projectWritingSettings(project, actorContext),input?.skillIdsOverride);
-    const sceneImage = scene.environmentReferenceEnabled !== false && scene.approvedEnvironmentSource
-      ? await this.storyboardAssetService.sceneImageForShotPlanning(scene.approvedEnvironmentSource, actorContext)
-      : undefined;
+    const sources = scene.environmentReferenceEnabled === false ? [] : sceneEnvironmentSources(scene);
+    const images = [];
+    for (const source of sources) images.push(await this.storyboardAssetService.sceneImageForShotPlanning(source, actorContext));
     const episode = await this.episodeWritingContext(project, actorContext);
     await beforeDispatch?.();
     const generated = await this.fullStoryService.proposeShots({
       writingSettings,
-      sceneImage,
+      sceneImage: images.length > 1 ? images : images[0],
+      environmentReferences: sources.map(({assetId, location, description}) => ({assetId, location, description})),
       projectTitle: project.title,
       aspectRatio: writingSettings?.direction?.aspectRatio ?? project.aspectRatio,
       chapterTitle: revision?.title || project.chapterTitle,
@@ -1294,17 +1301,18 @@ export class CinematicApplicationService {
   createManualShot(projectId, sceneId, input, actorContext) {
     const idempotencyKey = normalizeIdempotencyKey(input?.idempotencyKey);
     return this.repository.mutateForActor(projectId, actorContext, project => {
-      assertExpectedVersion(project, input?.expectedVersion);
       assertEditable(project);
       ensureShotAuthoring(project);
       const receipt = (project.commandReceipts || []).find(item => (
-        item.operation === 'create_manual_shot_document' && item.idempotencyKey === idempotencyKey
+        item.operation === 'create_manual_shot_document' && item.idempotencyKey === idempotencyKey && item.sceneId === sceneId
       ));
       if (receipt) {
         const scene = project.scenes.find(item => item.id === receipt.sceneId) || null;
         return { project, scene, shot: scene?.shots.find(item => item.id === receipt.shotId) || null };
       }
+      assertExpectedVersion(project, input?.expectedVersion);
       const result = createManualAuthoringShot(project, sceneId, {
+        establishing: input.establishing === true,
         maximumShots: cinematicWorkflowPolicy.authoring.generatedShotMaximumPerScene
       });
       project.commandReceipts ||= [];
@@ -2604,7 +2612,7 @@ export class CinematicApplicationService {
       shotId: shot.id,
       shotVersion: shot.version,
       cinematicCastReferences,
-      cinematicSceneReference: scene.environmentReferenceEnabled !== false && scene.approvedEnvironmentSource ? normalizeCinematicSceneReference(scene.approvedEnvironmentSource) : null,
+      cinematicSceneReference: normalizeCinematicSceneReference(shotEnvironmentSource(scene, shot)),
       cinematicContainsPeople: castIds.length > 0,
       cinematicFaceless: shot.storyboardFaceless === true,
       cinematicFacialTreatment: shot.storyboardFacialTreatment || 'blank',
@@ -3281,7 +3289,17 @@ export class CinematicApplicationService {
       const scene = project.scenes.find(item => item.id === sceneId);
       if (!scene) throw new CinematicError('cinematic_scene_not_found', 'Storyboard Scene not found.', 404);
       const touched = [scene];
-      if (input.move) {
+      if (Object.hasOwn(input, 'removeShotId')) {
+        if (input.move !== undefined || input.shotIds !== undefined) {
+          throw new CinematicError('cinematic_shot_order_invalid', 'Choose a single Shot action.');
+        }
+        const shot = scene.shots.find(item => item.id === input.removeShotId);
+        if (!shot) throw new CinematicError('cinematic_shot_not_found', 'Shot not found in this Scene.', 404);
+        if (hasProductionEvidence(project, shot) || project.timelineVersions?.some(timeline => timeline.entries?.some(entry => entry.shotId === shot.id))) {
+          throw new CinematicError('cinematic_shot_in_use', 'This shot is linked to a generation or timeline and cannot be deleted.', 409);
+        }
+        scene.shots = scene.shots.filter(item => item.id !== shot.id).sort((a,b) => a.orderKey - b.orderKey);
+      } else if (input.move) {
         const ordered = [...project.scenes].sort((a, b) => a.orderKey - b.orderKey);
         const destination = ordered.find(item => item.id === input.move.destinationSceneId);
         const distance = destination ? ordered.indexOf(destination) - ordered.indexOf(scene) : 0;
@@ -3464,6 +3482,7 @@ function shotPlanningEnvironmentKey(scene) {
   const source = scene.environmentReferenceEnabled !== false && scene.approvedEnvironmentSource;
   return crypto.createHash('sha256').update(JSON.stringify([
     scene.environmentPrompt || '', source?.assetId || null, source?.contentHash || null,
+    ...(source && sceneEnvironmentSources(scene).length > 1 ? [sceneEnvironmentSources(scene).map(({assetId, contentHash, location, description}) => [assetId, contentHash, location, description])] : []),
     ...(source?.description ? [source.description] : []),
     ...(source?.location && source.location !== (scene.location || scene.title) ? [source.location] : []),
     ...(scene.blockingMap ? [scene.blockingMap] : [])
@@ -3869,6 +3888,7 @@ function normalizeStoryPlan(input = {}, project, contractVersion = normalizeStor
       ...(existingScene?.environmentPrompt !== undefined ? { environmentPrompt: existingScene.environmentPrompt } : {}),
       ...(existingScene?.sceneEvents ? {sceneEvents:existingScene.sceneEvents} : {}),
       ...(existingScene?.blockingMap !== undefined ? {blockingMap:existingScene.blockingMap} : {}),
+      ...(existingScene?.productionPlan && {productionPlan:existingScene.productionPlan}),
       ...(existingScene?.authorDirectedFields ? {authorDirectedFields:existingScene.authorDirectedFields} : {}),
       ...(existingScene?.approvedEnvironmentSource ? { approvedEnvironmentSource: structuredClone(existingScene.approvedEnvironmentSource) } : {}),
       ...(existingScene?.environmentSources ? { environmentSources: structuredClone(existingScene.environmentSources) } : {}),

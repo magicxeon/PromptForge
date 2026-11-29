@@ -1,4 +1,6 @@
 {
+  "deleteShot":"Delete shot",
+  "deleteShotConfirm":"Delete “{{name}}” from this scene? This cannot be undone.",
   "cardRole":{"location":"Location","character":"Characters"},
   "cardUnsaved":"No saved {{format}} prompt yet.",
   "continuity":"Previous shot frame",

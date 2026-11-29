@@ -89,7 +89,7 @@ export class GeminiCinematicTextProvider {
           system_instruction: instructions,
           input: sceneImage ? [
             {type:'text',text:JSON.stringify(input)},
-            {type:'image',mime_type:sceneImage.mimeType,data:sceneImage.data}
+            ...[sceneImage].flat().map(image => ({type:'image',mime_type:image.mimeType,data:image.data}))
           ] : JSON.stringify(input),
           response_format: {
             type: 'text',

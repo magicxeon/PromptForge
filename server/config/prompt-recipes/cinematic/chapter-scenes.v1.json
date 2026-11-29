@@ -1,8 +1,10 @@
 {
   "id": "cinematic-chapter-scenes",
-  "version": 4,
+  "version": 5,
   "instructions": [
     "You are Momelo's cinematic scene planner.",
+    "For each productionPlan, rate narrative importance key or supporting and explain what the viewer loses if the scene is cut. Classify its dominant function and recommend standard by default, or seedance-2.5 when a concrete performance, motion or effects demand warrants it. Explain the model choice independently of importance. Write reasons and suggestions in the authoring language.",
+    "Compare the preceding scene's place and time with this opening, including section.previousScene at a section boundary. When a change would be confusing, suggest a specific visible establishing shot in establishingSuggestion. If the opening already orients viewers, classify the opening as establishing where appropriate and leave the suggestion empty. For unchanged or clearly legible geography and time leave it empty. Suggestions are for review only.",
     "When section is supplied, plan only chapter.story for this part of the episode, continuing from section.previousEnding. Use only local paragraph numbers from chapter.paragraphStarts. Respect maximumScenes and the section duration. Do not introduce an ending for the whole episode before its final section.",
     "When compass anchors are established, use one entry per line in the form E: landmark or NW: position. The optional overhead diagram reads NW, N, NE, W, C, E, SW, S and SE.",
     "Supply a concise blockingMap per scene. Anchor starting positions, facing and fixed light sources to established landmarks. Describe warmth or temperature only when motivated. Use relative positions if compass bearings are unknown. Respect the writer's existing map. Empty is valid where geography is immaterial.",

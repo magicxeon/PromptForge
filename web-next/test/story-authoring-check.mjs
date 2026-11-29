@@ -168,7 +168,7 @@ const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>re
 const origin="http://127.0.0.1:"+server.address().port;
 let browser;
 let page;
-try {
+browserChecks: try {
   browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:900}});
   await context.route(/^https?:\/\//,route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
@@ -177,6 +177,53 @@ try {
   page.setDefaultTimeout(10000);
   page.on("pageerror",e=>failures.push(e.message));
   const button=name=>page.getByRole("button",{name,exact:true});
+  if (process.argv.includes("--production-plan")) {
+    const project=await service.createProject({projectName:"Harbour arrival",platform:"tiktok",durationSeconds:30,
+      storyBrief:"A traveller arrives by ferry.",genre:"drama",audienceFeeling:"moved",pacing:"balanced",endingIntent:"resolved",mode:"simple"},actor);
+    const {scene}=await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:"harbour-scene"},actor);
+    await page.goto(origin+`/story/${project.id}?step=staging&scene=${scene.id}`);
+    const modal=page.getByRole("dialog");
+    await page.locator(".story-scene-heading button").click();
+    const planning=modal.locator("details").filter({has:page.locator("summary",{hasText:"Production plan"})});
+    await planning.locator("summary").click();
+    await planning.getByLabel("Narrative importance").selectOption("key");
+    await planning.getByLabel("What would viewers miss").fill("The traveller reaches another shore.");
+    const opening="From above the ferry, show the new harbour beyond its bow.";
+    await planning.getByLabel("Suggested opening shot").fill(opening);
+    await button("Save scene").click();
+    await modal.waitFor({state:"hidden"});
+    await page.locator(".story-index").getByText("Key story beat").waitFor();
+    await button("Add as first shot").click();
+    await modal.waitFor();
+    await planning.locator("summary").click();
+    assert.equal(await planning.getByLabel("Shot function").inputValue(),"establishing");
+    await planning.getByLabel("Planned video model").selectOption("seedance-2.5");
+    const modelReason="Track the bow and the moving shoreline together.";
+    await planning.getByLabel("Reason for this model").fill(modelReason);
+    await button("Save shot").click();
+    await modal.waitFor({state:"hidden"});
+    await page.reload();
+    const card=page.locator(".story-shot-card");
+    await card.getByRole("img",{name:"Seedance 2.5"}).waitFor();
+    assert.equal(await card.count(),1);
+    assert.equal(await button("Add as first shot").count(),0);
+    assert.equal(await card.locator(".story-shot-details").getAttribute("open"),null);
+    for (const width of [390,820,1440]) {
+      await page.setViewportSize({width,height:900});
+      for (const language of ["th","en"]) {
+        await page.locator(".header-actions select").selectOption(language);
+        assert.equal(await card.locator(".story-plan-marks [role=img]").count(),3);
+        assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+        await card.locator(".story-shot-details summary").click();
+        await card.getByText(modelReason,{exact:false}).last().waitFor();
+        assert.ok(await card.locator(".story-plan-lines").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await card.locator(".story-shot-details summary").click();
+      }
+    }
+    assert.deepEqual(failures,[]);
+    console.log("Production choices passed in English and Thai at 390, 820 and 1440px.");
+    break browserChecks;
+  }
   await page.goto(origin+"/story");
   await page.locator(".story-workspace h1").waitFor();
   const editorLoaded=()=>page.evaluate(()=>performance.getEntriesByType("resource").some(entry=>new URL(entry.name).pathname.endsWith("/StoryEditor.tsx")));

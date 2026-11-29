@@ -12,9 +12,12 @@ import {useCinematicTextRecovery} from "../../../../../web/src/features/cinemati
 import type {RunWriting} from "../data/useStoryWorkspace";
 import {StoryCharacterIdentity} from "../characters/StoryCharacters";
 import {SceneBlockingMap} from "./SceneBlockingMap";
+import {cinematicProductionPlanSchema} from "../../../../../web/src/features/cinematic/schemas/cinematicSchemas";
+import {ProductionPlanFields} from "./StoryProductionPlan";
 import catalog from "../../../../../server/config/cinematic/story-direction.v1.json";
 
 const editSchema=z.object({title:z.string().max(120),body:z.string().max(50000),location:z.string().max(240),
+  productionPlan:cinematicProductionPlanSchema.optional(),
   blockingMap:z.string().max(2000).optional(),cameraDirectionNotes:z.string().max(2000).optional(),
   objective:z.string().max(1000).optional(), sceneEvents:z.array(z.string()).optional(), lighting:z.string().max(500).optional(), audioIntent:z.string().max(500).optional(),
   time:z.string().max(160),environment:z.string().max(2500).optional(),entryState:z.string().max(1000).optional(),
@@ -41,6 +44,7 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
     location:scene.location,time:scene.time,seconds:shot?Math.ceil(shot.durationMs/1000):scene.durationMs/1000,characterIds:scene.castAssignmentIds,
     environment:scene.environmentPrompt||"",objective:scene.objective||"",entryState:scene.entryState||"",exitState:scene.exitState||"",
     emotionalStart:scene.emotionalStart,emotionalEnd:scene.emotionalEnd,
+    productionPlan:shot ? shot.productionPlan : scene.productionPlan,
     sceneEvents:scene.sceneEvents??[],lighting:scene.lighting??"",audioIntent:scene.audioIntent??"",
     blockingMap:scene.blockingMap??"",cameraDirectionNotes:shot?.cameraDirectionNotes??"",
     speakers:shot?.speakerBindings??(shot?effectiveIds.map(id=>({castAssignmentId:id,alias:cast.find(c=>c.id===id)?.displayName||id,visible:true})):[])};
@@ -80,9 +84,11 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
       const r=shot?await updateCinematicShotDocument(project.id,scene.id,shot.id,{
         expectedVersion:project.version,expectedShotVersion:shot.version,title:draft.title,durationMs:draft.seconds*1000,
         shotDocument:draft.body,...(JSON.stringify(draft.speakers)!==JSON.stringify(original.speakers) && {speakerBindings:draft.speakers}),source:"manual",
+        productionPlan:draft.productionPlan,
         cameraDirectionNotes:draft.cameraDirectionNotes??original.cameraDirectionNotes,
       }):await updateCinematicSceneOutline(project.id,scene.id,{
         expectedVersion:project.version,expectedSceneVersion:scene.version,title:draft.title,synopsis:draft.body,
+        productionPlan:draft.productionPlan,
         purpose:scene.purpose as Parameters<typeof updateCinematicSceneOutline>[2]["purpose"],objective:draft.objective??scene.objective??"",
         location:draft.location,time:draft.time,weather:scene.weather||"",environment:draft.environment??scene.environmentPrompt??"",
         entryState:draft.entryState??scene.entryState??"",exitState:draft.exitState??scene.exitState??"",
@@ -174,6 +180,7 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
         {([["entryState","start",1000],["objective","beatFocus",1000],["exitState","end",1000],["emotionalStart","emotionStart",500],["emotionalEnd","emotionEnd",500]] as const).map(([key,label,maxLength])=>
           <label key={key}>{t("stage."+label)}<input value={draft[key]??scene[key]??""} maxLength={maxLength}
             onChange={e=>editor.setValue({...draft,[key]:e.target.value})}/></label>)}</details>}
+      <ProductionPlanFields scene={!shot} plan={draft.productionPlan ?? original.productionPlan} onChange={productionPlan=>editor.setValue({...draft,productionPlan})}/>
       <footer>
         <button onClick={dismiss}>{t("close")}</button>
         <button className={shot?"primary primary-button":"primary"} disabled={!valid||!editor.dirty}

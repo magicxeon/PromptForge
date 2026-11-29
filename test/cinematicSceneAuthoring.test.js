@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applySceneProposal, createSceneProposal, scenePlanningProjection, updateSceneOutline } from '../server/domain/cinematic/CinematicSceneAuthoring.js';
 
+test('reviewed transitions retain the scene plan and preserve a writer override across regeneration', () => {
+  const readable = {importance:'key', reason:'The audience sees the witness arrive.', kind:'narrative',
+    model:'standard', modelReason:'A steady wide view covers the arrival.', establishingSuggestion:''};
+  const changed = {...readable, importance:'supporting', establishingSuggestion:'Show the floodlit station clock at midnight.'};
+  const project = {activeChapterVersionId:'rev', scenes:[], sceneProposals:[]};
+  function apply() {
+    const proposal = createSceneProposal({sourceChapterRevisionId:'rev', scenes:[
+      {title:'Harbor', productionPlan:readable}, {title:'Station', productionPlan:changed}
+    ]});
+    project.sceneProposals.push(proposal);
+    applySceneProposal(project, proposal.id);
+  }
+  apply();
+  assert.deepEqual(project.scenes.map(scene => scene.productionPlan), [readable, changed]);
+  assert.deepEqual(project.scenes[1].shots, []);
+  const override = {...changed, importance:'key', reason:'The clock proves when the train left.'};
+  const station = project.scenes[1];
+  updateSceneOutline(project, station.id, {title:station.title, expectedSceneVersion:station.version, productionPlan:override});
+  apply();
+  assert.deepEqual(project.scenes[1].productionPlan, override);
+});
+
 test('scene direction can be corrected manually and survives a later AI outline',()=>{
   const project={activeChapterVersionId:'rev',sceneProposals:[],scenes:[]};
   const propose=()=>{

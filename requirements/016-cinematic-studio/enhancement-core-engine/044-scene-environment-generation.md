@@ -81,3 +81,9 @@ generative production (preceding Shot 3 fix), product UX and regression review.
    empty/error/retry and load-more controls; keep existing prompt/draft guards.
 
 Plan and evidence: 045, follow-up section. No new runtime store or migration.
+
+When scene references are enabled, Shot planning receives every saved location image paired
+with its asset ID, location and description in attachment order. Each proposed Shot selects
+its camera-visible location by ID. Approval retains that selection for Shot art, opening image
+and video prompts. Merged prompts number distinct locations and map each to its Shot interval.
+Legacy Shots may match their written setting before falling back to the Scene selection.

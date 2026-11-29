@@ -3,6 +3,7 @@ import {useState} from "react";
 import {Clapperboard} from "lucide-react";
 import {initialRanges,SceneRangeReview,type SourceRange} from "./scenes/SceneRangeReview";
 import {SceneDirectionSummary} from "./scenes/SceneDirectionSummary";
+import {ProductionMarks} from "./scenes/StoryProductionPlan";
 import {StoryAppliedSkills} from "./StoryRunSkills";
 import {useTranslation} from "react-i18next";
 import type {CinematicProject,CinematicScene,CinematicSceneProposal,CinematicShotProposal} from "../../../../web/src/features/cinematic/schemas/cinematicSchemas";
@@ -72,6 +73,8 @@ export function ProposalReview({project,scene,proposal,busy,error,run,close,onAp
             existing={project.scenes.slice().sort((a,b)=>a.orderKey-b.orderKey)} disabled={busy||stale} onChange={setRanges}/> : <ol>{next.map((n,i)=><li key={i}><strong>{ordered[i]&&(shot||ordered[i].title!==n.title)?ordered[i].title+" → ":""}{n.title}</strong>
             {ordered[i]&&"shots" in ordered[i]&&<small>{t("shotCount",{count:ordered[i].shots.length})}</small>}
             <p className="story-prose">{"shotDocument" in n?n.shotDocument:n.synopsis}</p>
+            <ProductionMarks plan={n.productionPlan} scene={"synopsis" in n}/>
+            {"synopsis" in n && n.productionPlan?.establishingSuggestion && <p>{t("stage.plan.suggestion")} · {n.productionPlan.establishingSuggestion}</p>}
             {"synopsis" in n && <SceneDirectionSummary scene={n}/>}</li>)}
           {ordered.slice(next.length).map(old=><li key={old.id}>{old.title} · {t("retained")}</li>)}</ol>}
           <StoryAppliedSkills trace={proposal.provenance}/>

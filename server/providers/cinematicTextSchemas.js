@@ -1,3 +1,5 @@
+import {productionPlanSchema} from '../domain/cinematic/CinematicProductionPlan.js';
+
 const CINEMATIC_DIALOGUE_CUE_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -271,8 +273,9 @@ export const CINEMATIC_SCENE_SHOTS_SCHEMA = Object.freeze({
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'purpose', 'summary', 'durationMs', 'shotDocument', 'characterIds', 'cameraDirectionNotes'],
+        required: ['title', 'purpose', 'summary', 'durationMs', 'shotDocument', 'characterIds', 'cameraDirectionNotes', 'productionPlan', 'environmentAssetId'],
         properties: {
+          environmentAssetId: { type: 'string' },
           title: { type: 'string' },
           purpose: { type: 'string' },
           summary: { type: 'object', additionalProperties:false, required:['th','en'],
@@ -281,6 +284,7 @@ export const CINEMATIC_SCENE_SHOTS_SCHEMA = Object.freeze({
           durationMs: { type: 'integer', minimum: 500, maximum: 20000 },
           shotDocument: { type: 'string' },
           cameraDirectionNotes: { type: 'string' },
+          productionPlan: productionPlanSchema,
           characterIds: { type: 'array', maxItems: 24, items: { type: 'string' } }
         }
       }

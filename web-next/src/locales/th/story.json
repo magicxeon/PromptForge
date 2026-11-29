@@ -13,6 +13,8 @@
     "empty": "เพิ่มตำแหน่งตัวละครหรือทิศทางแสงได้เมื่อซีนนี้ต้องคุมความต่อเนื่อง"
   },
   "canonReview": "ทบทวน Canon จากบทที่บันทึก",
+  "canonUpdatedShotPlans": "เติมแผนการผลิตแล้ว {{count}} ช็อต",
+  "canonPlansClear": "ตรวจแล้ว ทุกช็อตที่ยังต้องทำมีแผนการผลิต",
   "canonEpisodes": "ตอนที่นำมารวม · {{titles}}",
   "canonPrevious": "อ่าน Canon ฉบับปัจจุบัน",
   "canonProposed": "Canon ฉบับเสนอ · แก้ไขก่อนยืนยัน",

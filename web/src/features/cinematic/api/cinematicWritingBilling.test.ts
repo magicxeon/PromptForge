@@ -120,6 +120,12 @@ describe('Cinematic writing authorization', () => {
     accept(true); await pending;
     expect(state.request).toHaveBeenCalledOnce(); expect(execute).toHaveBeenCalledOnce();
   });
+  it('surfaces a development policy rejection before dispatch', async () => {
+    unregister = registerCinematicWritingConsent(async () => true);
+    const error = new ApiError({ status: 403, code: 'auth_development_action_unavailable', message: 'Action unavailable' });
+    await expect(withCinematicWritingQuote({ projectId: 'p', operation: 'chapters', input: {} }, vi.fn().mockRejectedValue(error))).rejects.toBe(error);
+    expect(state.request).toHaveBeenCalledOnce();
+  });
   it.each(['succeeded', 'dispatching'])('reads the accepted receipt on 409 without repeating AI (%s)', async status => {
     unregister = registerCinematicWritingConsent(async () => true);
     state.request.mockResolvedValueOnce(quote()).mockResolvedValueOnce({ ...quote(), status, result: status === 'succeeded' ? { story: 'Recovered' } : undefined });

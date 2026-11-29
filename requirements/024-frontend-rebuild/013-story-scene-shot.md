@@ -535,6 +535,8 @@ The script step presents episodes affected by a script change in an amber warnin
 
 The writing stages are whole manuscript, episode planning, episode script, scene staging and shots. Opening a saved episode, switching episodes or following a continuity warning opens the selected episode script explicitly. Reload and Back preserve the selected stage. Keep scene selection within staging and isolate manuscript and episode edits.
 
+Episode continuity review uses the chapter proposal submission route in qualified local live-writing mode, with the same origin and CSRF checks as scene proposals. A development policy rejection before submission must surface its cause rather than imply that writing is pending.
+
 ### Manual scene completion
 
 The scene header offers a reversible “เสร็จแล้ว” checkbox, including for scenes with zero shots. Track the mark independently of shot counts. A manual mark or completion of every existing shot marks the scene complete for navigation, continuity and scene proposal retention.
@@ -573,8 +575,32 @@ Keep the shot action summary visible above the disclosure. When collapsed, place
 
 Each visible shot card groups attachment names by role as compact wrapping text. Show each role once, list names separated by commas, and retain their attachment order within the group. Allow copying the saved video prompt for the project's destination directly from the card. Surface missing or outdated prompts beside the action and keep the prompt editor accessible.
 
+### Scene transitions and shot production choices
+
+1. When proposing scenes, read the preceding scene and the proposed opening. On a change of place or time, recommend an establishing shot only if viewers would otherwise struggle to orient themselves. Describe a specific visible opening. If the opening already establishes the setting, identify its function and avoid adding a duplicate.
+2. The writer may accept the suggestion as the opening shot of the destination scene. Keep existing shots in order after it. Production decisions belong to the scene or shot and survive reopening the project. Previously authored material remains editable without regeneration.
+3. Record narrative importance (key or supporting) independently of production complexity. Explain briefly what the audience loses if the scene or shot is cut. Label each shot's primary function as establishing, narrative, emotional, fight or effects.
+4. Recommend the normal Seedance model or Seedance 2.5 per shot, with a concrete reason to choose the latter. A quiet emotional reaction can merit the upgrade. Genre or importance alone does not determine it. The writer can override the recommendation before using the prompt. Recording the choice is a planning action with no provider dispatch.
+5. Show scene importance in the list. In a collapsed shot, use compact accessible symbols for function and importance and a distinct premium model indicator. Expanded details pair symbols with labels and reasons. Support Thai and English and wrapping on small screens.
+6. Verify a location change requiring an opening, an already readable opening, manual edits and older material. Keep production annotations out of the text copied to the video provider.
+7. A shot without a saved production plan shows an unset label in its header and instructions in expanded details. Opening its editor exposes the production fields. Editing the script alone leaves classification to the writer.
+
+### Shot removal
+
+Place the delete action in its own footer below the move controls. Keep its icon and label together and distinguish the final destructive action in the confirmation dialog.
+
+Shot lists support explicit removal of one authoring shot after a named confirmation. Recalculate order and duration, retain saved merge history, and protect shots linked to production or timeline records. A new proposal alone does not delete the user's previous shots.
+
+The scene PATCH accepts a single `shotArrangement.removeShotId` without a replacement order. After backend updates, the Windows development launcher accepts `--restart-api` to reload the handler explicitly.
+
 ### Long episode scene proposals
 
 Measure the saved episode before quoting. Use one call for short episodes and divide longer episodes into ordered sections, preferring paragraph boundaries. Carry canon, cast and the previous section's ending into each section. Keep paragraph references in episode coordinates. Show completed sections, total and percentage while the existing proposal dialog is processing. Publish one reviewable proposal only after all sections succeed and the source is still current. One writing operation covers all sections.
 เมื่อแก้ข้อความช็อต ให้คงรายชื่อนักแสดงเดิมไว้หากผู้ใช้ไม่ได้แก้รายชื่อ สำหรับช็อตเก่าที่บันทึกรายชื่อว่างจากซีนที่ไม่มีตัวเลือก ให้กู้ตัวละครจากชื่อในภาพเปิดเพื่อจัดภาพอ้างอิงทั้งพรอมป์เดี่ยวและพรอมป์รวม ซีนที่กำหนดว่าไม่มีตัวละครยังคงเคารพการตั้งค่านั้น
+
+### Canon review and outstanding shot plans
+
+Reviewing saved Canon also fills missing production plans from saved shot direction across editable episodes, including when manuscripts are unchanged. Report the affected episode, scene and shot names and refresh the workspace. Preserve completed work, existing plans and manuscript revision digests. Applying a proposed Canon revision remains a separate approval.
+
+Persist these plans before requesting the manuscript review so a provider failure cannot prevent the local update. Refresh project data even when a previous review already filled the plans.
 

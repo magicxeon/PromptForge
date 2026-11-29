@@ -294,6 +294,7 @@ export class CinematicFullStoryService {
     const result = await this.shotProviderFactory(policy).generateCinematicSceneShots({
       sceneImage: input.sceneImage,
       context: {
+        environmentReferences: input.environmentReferences || [],
         spokenLanguage: storySpokenLanguage(input.writingSettings),
         project: { title: boundedText(input.projectTitle, 120), aspectRatio: boundedText(input.aspectRatio, 20) },
         chapter: { title: boundedText(input.chapterTitle, 120), story: boundedText(input.chapterStory, 10000) },
@@ -316,6 +317,14 @@ export class CinematicFullStoryService {
       timeoutMs: policy.longFormTimeoutMs || policy.timeoutMs
     });
     const shots = (Array.isArray(result?.shots) ? result.shots : []).slice(0, maximumShots);
+    const sources = input.environmentReferences || [];
+    for (const shot of shots) {
+      if (!shot || typeof shot !== 'object') fail('cinematic_shots_incomplete_response', 'Shot generation returned an invalid Shot.', 502);
+      if (sources.length > 1 && !sources.some(source => source.assetId === shot?.environmentAssetId)) {
+        fail('cinematic_shots_incomplete_response', 'The Shot proposal did not identify a supplied location image.', 502);
+      }
+      shot.environmentAssetId = sources.length > 1 ? shot.environmentAssetId : sources[0]?.assetId || null;
+    }
     if (!shots.length) fail('cinematic_shots_incomplete_response', 'Shot generation returned no complete Shots. Nothing was saved.', 502);
     return {
       proposalId: `cineshots_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
@@ -509,6 +518,8 @@ function normalizeSceneList(value, maximum) {
     durationSeconds: Math.max(0, Math.round(Number(item?.durationMs || 0) / 1000)),
     shotCount: Array.isArray(item?.shots) ? item.shots.length : 0,
     sceneEvents: normalizeSceneEvents(item?.sceneEvents),
+    ...(item?.productionPlan && {productionPlan:item.productionPlan}),
+    opening: boundedText(item?.shots?.slice().sort((a,b)=>a.orderKey-b.orderKey)[0]?.shotDocument,1500),
     blockingMap: boundedText(item?.blockingMap,2000),
     lighting: boundedText(item?.lighting,500),
     audioIntent: boundedText(item?.audioIntent,500)
@@ -527,6 +538,7 @@ function normalizeShotScene(value) {
     weather: boundedText(scene.weather, 160),
     environment: boundedText(scene.environmentPrompt, 2500),
     sceneEvents: normalizeSceneEvents(scene.sceneEvents),
+    ...(scene.productionPlan && {productionPlan:scene.productionPlan}),
     blockingMap: boundedText(scene.blockingMap,2000),
     lighting: boundedText(scene.lighting,500),
     audioIntent: boundedText(scene.audioIntent,500),
@@ -545,6 +557,8 @@ function normalizeAdjacentScene(value) {
   if (!value || typeof value !== 'object') return null;
   return {
     title: boundedText(value.title, 120),
+    location: boundedText(value.location,240),
+    time: boundedText(value.time,160),
     entryState: boundedText(value.entryState, 1000),
     exitState: boundedText(value.exitState, 1000),
     transitionIntent: boundedText(value.transitionIntent, 500)
@@ -578,6 +592,7 @@ function normalizeShotList(value, maximum) {
     title: boundedText(item?.title, 120),
     durationMs: Math.max(500, Math.min(20000, Number(item?.durationMs) || 5000)),
     cameraDirectionNotes: boundedText(item?.cameraDirectionNotes,2000),
+    ...(item?.productionPlan && {productionPlan:item.productionPlan}),
     shotDocument: boundedText(item?.shotDocument || item?.prompt || item?.purpose, cinematicWorkflowPolicy.authoring.shotDocumentMaximumCharacters)
   }));
 }
@@ -630,7 +645,8 @@ async function generateSceneSections(provider, request, sections, onProgress, be
     consumedCharacters += part.story.length;
     const endSeconds = Math.round(chapter.targetDurationSeconds * consumedCharacters / characters);
     const result = await provider.generateCinematicChapterScenes({...request,context:{...request.context,maximumScenes,
-      section:{number:index+1,total,previousEnding:String(scenes.at(-1)?.exitState || scenes.at(-1)?.synopsis || '').slice(0,cinematicWorkflowPolicy.authoring.continuityExcerptCharacters)},
+      section:{number:index+1,total,previousScene:normalizeAdjacentScene(scenes.at(-1)),
+        previousEnding:String(scenes.at(-1)?.exitState || scenes.at(-1)?.synopsis || '').slice(0,cinematicWorkflowPolicy.authoring.continuityExcerptCharacters)},
       chapter:{...chapter,story:part.story,paragraphStarts:part.story.split('\n').map((line,i)=>[i+1,line.slice(0,64)]),targetDurationSeconds:Math.max(1,endSeconds-allocatedSeconds)}
     }});
     if (!Array.isArray(result?.scenes) || !result.scenes.length || result.scenes.length > maximumScenes)

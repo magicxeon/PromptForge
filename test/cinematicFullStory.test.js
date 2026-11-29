@@ -74,21 +74,47 @@ async function fixture(t, serviceOverrides = {}) {
   return { service, project, repository };
 }
 
+test('Canon review persists missing plans even when the manuscript proposal fails', async t => {
+  const {service,project,repository}=await fixture(t,{fullStoryService:{propose:async()=>{throw new Error('provider unavailable')}}});
+  await repository.mutateForActor(project.id,actor,p=>{
+    p.chapterStory='Edited episode';
+    p.scenes=[{title:'Inn',shots:[{title:'Opening',purpose:'เปิดฉาก'},{title:'Completed',completed:true}]}];
+  });
+  await assert.rejects(service.proposeFullStory(project.id,{expectedVersion:project.version,purpose:'sync_canon'},actor),/provider unavailable/);
+  const saved=await repository.findForActor(project.id,actor);
+  assert.equal(saved.scenes[0].shots[0].productionPlan.kind,'establishing');
+  assert.equal(saved.scenes[0].shots[1].productionPlan,undefined);
+});
+
 test('Canon review batches saved manuscripts and rejects a changed source before approval', async t => {
   const {service,project,repository}=await fixture(t);
   const write = story => repository.mutateForActor(project.id,actor,p=>{p.chapterStory=story;return p;});
   const review = version => service.proposeFullStory(project.id,{expectedVersion:version,purpose:'sync_canon'},actor);
   await write('First edit');
   await write('Latest saved edit');
+  const scenes = [
+    {title:'Kitchen',shots:[{title:'Opening'},{title:'Ready',completed:true},{title:'Planned',productionPlan:{importance:'key'}}]},
+    {title:'Road',completedExternally:true,shots:[{title:'Arrival'}]}
+  ];
+  await repository.mutateForActor(project.id,actor,p=>{p.scenes=scenes;});
   const first=await review(project.version);
+  assert.deepEqual(first.updatedShotPlans,[{episode:project.chapterTitle||project.title,scene:'Kitchen',shot:'Opening'}]);
   await write('Changed during review');
-  const apply = proposal => service.saveFullStoryRevision(project.id,{expectedVersion:project.version,
+  const apply = proposal => service.saveFullStoryRevision(project.id,{expectedVersion:proposal.reviewVersion,
     canonSourceKey:proposal.sourceKey,content:proposal.fullStory,source:'ai'},actor);
   await assert.rejects(apply(first),{code:'cinematic_canon_review_stale'});
-  const approved=await apply(await review(project.version));
+  const approved=await apply(await review(first.reviewVersion));
   assert.equal(approved.confirmedFullStoryVersionId,approved.activeFullStoryVersionId);
   assert.ok(approved.syncedEpisodeDigests[project.id]);
   await assert.rejects(review(approved.version),{code:'cinematic_canon_no_changes'});
+  assert.equal(approved.scenes[0].shots[0].productionPlan.model,'standard');
+  assert.deepEqual(approved.scenes[0].shots.slice(1),scenes[0].shots.slice(1));
+  assert.deepEqual(approved.scenes[1],scenes[1]);
+  await repository.mutateForActor(project.id,actor,p=>{p.scenes[0].shots.push({title:'Arrival',purpose:'เปิดฉาก · ช็อตหลัก'});});
+  const report=await review(approved.version);
+  assert.equal(report.plansOnly,true);
+  assert.equal(report.updatedShotPlans.length,1);
+  await assert.rejects(review(report.reviewVersion),{code:'cinematic_canon_no_changes'});
 });
 
 test('shot art stays in review until accepted and updates just its shot in single and merged prompts', async t => {

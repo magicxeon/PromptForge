@@ -9,6 +9,7 @@ import {ScriptPanel} from "./ScriptPanel";
 import {StoryRunSkillContext, StoryRunSkillPicker} from "./StoryRunSkills";
 import {ChapterContinuityReview} from "./ChapterContinuityReview";
 import {isSceneComplete, ScenePanel} from "./scenes/ScenePanel";
+import {ProductionMarks} from "./scenes/StoryProductionPlan";
 import {ProposalReview} from "./ProposalReview";
 import {FullStoryPlan} from "./FullStoryPlan";
 import type {ChapterDraftProgress} from "../../../../web/src/features/cinematic/api/cinematicApi";
@@ -141,6 +142,7 @@ function ProjectWorkspace({id}:{id:string}) {
         <header><h2>{t("sceneIndex")}</h2><span>{scenes.length}</span></header>
         <ol>{scenes.map((s,i)=><li key={s.id}><button data-completed={isSceneComplete(s)} aria-current={scene?.id===s.id?"page":undefined} onClick={()=>selectScene(s.id)}>
           <span className="story-scene-num">{i+1}</span><span className="story-scene-copy"><strong>{s.title}</strong>
+          <ProductionMarks plan={s.productionPlan} scene showReasons={false}/>
           {(s.synopsis||s.storyChange)&&<span className="story-scene-synopsis">{s.synopsis||s.storyChange}</span>}
           <span className="story-scene-meta">{t("shotCount",{count:s.shots.length})}{s.planningStatus==="review_required" && <> · {t("sourceChanged")}</>}</span>
           {isSceneComplete(s) && <span className="story-completion-badge"><Check size={14} aria-hidden/>{t("completion.done")}</span>}</span>

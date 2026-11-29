@@ -147,6 +147,11 @@ test('Story shot arrangement reorders, transfers at adjacent boundaries and reta
   assert.equal(reloaded.scenes[0].shots[1].completed,true);
   const reopened = await mark('s1',reloaded.version,'b',false);
   assert.equal(reopened.scene.shots[1].completed,false);
+  const removed = await arrange('s1',reopened.project.version,{removeShotId:'b'});
+  assert.deepEqual(removed.scene.shotOrder,['a']);
+  assert.equal(removed.scene.durationMs,3000);
+  const afterRemoval = await service.getProject(created.id,alice);
+  assert.deepEqual(afterRemoval.scenes.map(scene => scene.shotOrder),[['a'],['c'],['d']]);
 });
 
 test('Story writing settings persist on the root, validate the catalog and respect ownership and revision', async t => {

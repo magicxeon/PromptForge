@@ -2,7 +2,7 @@ import { apiRequest } from '../../../lib/api/apiClient';
 import {z} from 'zod';
 import { apiRequestWithProgress } from '../../../lib/api/apiClient';
 import { mergedStoryWritingResultSchema } from '../schemas/cinematicSchemas';
-import type {StoryCharacterDetails} from '../schemas/cinematicSchemas';
+import type {CinematicProductionPlan, StoryCharacterDetails} from '../schemas/cinematicSchemas';
 import { withCinematicWritingQuote } from './cinematicWritingBilling';
 import { cinematicChapterProposalMutationSchema, cinematicManualSceneMutationSchema, cinematicManualShotMutationSchema, cinematicSceneProposalMutationSchema, cinematicSeriesMutationSchema, cinematicSeriesWorkspaceSchema, cinematicSharedCharacterMutationSchema, cinematicShotDocumentMutationSchema, cinematicShotProposalMutationSchema } from '../schemas/cinematicSeriesSchemas';
 import type { SeriesCommand } from '../schemas/cinematicSeriesSchemas';
@@ -103,6 +103,7 @@ export function createCinematicManualScene(projectId: string, expectedVersion: n
 export function updateCinematicSceneOutline(projectId: string, sceneId: string, input: {
   sceneEvents?: string[];
   blockingMap?: string;
+  productionPlan?: CinematicProductionPlan;
   lighting?: string;
   audioIntent?: string;
   expectedVersion: number;
@@ -165,9 +166,9 @@ export function discardCinematicShotProposal(projectId: string, sceneId: string,
   });
 }
 
-export function createCinematicManualShot(projectId: string, sceneId: string, expectedVersion: number, idempotencyKey: string) {
+export function createCinematicManualShot(projectId: string, sceneId: string, expectedVersion: number, idempotencyKey: string, options?: {establishing: true}) {
   return apiRequest(`/api/cinematic/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/manual-shots`, {
-    method: 'POST', body: { expectedVersion, idempotencyKey }, schema: cinematicManualShotMutationSchema
+    method: 'POST', body: { expectedVersion, idempotencyKey, ...options }, schema: cinematicManualShotMutationSchema
   });
 }
 
@@ -193,6 +194,7 @@ export function updateCinematicShotDocument(projectId: string, sceneId: string, 
   durationMs: number;
   shotDocument: string;
   cameraDirectionNotes?: string;
+  productionPlan?: CinematicProductionPlan;
   speakerBindings?: { alias: string; castAssignmentId: string; visible: boolean }[];
   videoPromptOverride?: { text: string; sourceFingerprint: string } | null;
   source?: 'manual' | 'ai_proposal' | 'restored' | 'legacy';

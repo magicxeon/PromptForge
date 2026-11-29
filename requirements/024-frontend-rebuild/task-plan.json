@@ -3,6 +3,30 @@
   "requirement": "requirements/024-frontend-rebuild/000-master.md",
   "tasks": [
     {
+      "id":"FE24-REMOVE-SHOT","title":"Remove a selected authoring shot after confirmation",
+      "complexity":"complex","reason":"Destructive scene edit in the existing owner-scoped arrangement mutation.",
+      "owner":"backend-platform-architect","ownerAgentId":"/root","dependsOn":[],
+      "capabilities":["cinematic","frontend-experience"],"risks":["destructive","user-facing"],
+      "writeScope":["server/domain/cinematic/","web/src/features/cinematic/api/","web-next/src/","requirements/024-frontend-rebuild/","test/"],
+      "status":"review","acceptance":["Remove only the confirmed scene shot with ownership, version and production guards."],
+      "reviewers":["security-reviewer","qa-release-engineer","ux-ui-product-designer"],
+      "evidence":[{"check":"Isolated repository fixtures and Web Next typecheck","result":"passed","reference":"server/domain/cinematic/CinematicApplicationService.js"}],
+      "reviews":[{"role":"security-reviewer","agentId":"/root/delete_review","result":"passed","reference":"server/domain/cinematic/CinematicApplicationService.js"},{"role":"qa-release-engineer","agentId":"/root/remove_qa","result":"passed","reference":"server/domain/cinematic/CinematicApplicationService.js"}],
+      "handoff":"Verify using isolated project data and review the mutation independently."
+    },
+    {
+      "id":"FE24-STORY-PRODUCTION-PLAN","title":"Review scene transitions and shot production choices",
+      "complexity":"complex","reason":"Scene and shot proposals, persistence and Web Next share optional editorial metadata.",
+      "owner":"product-requirement-architect","ownerAgentId":"/root","dependsOn":[],
+      "capabilities":["cinematic","frontend-experience"],"risks":["shared-contract","user-facing"],
+      "writeScope":["server/","web/src/features/cinematic/","web-next/src/","requirements/024-frontend-rebuild/","test/"],
+      "status":"complete","acceptance":["Persist editable classification, show reasons and optionally insert an opening at the scene transition."],
+      "reviewers":["ux-ui-product-designer","qa-release-engineer"],
+      "evidence":[{"check":"Persist editable classification, show reasons and optionally insert an opening at the scene transition.","result":"passed","reference":"test/cinematicShotAuthoring.test.js"}],
+      "reviews":[{"role":"ux-ui-product-designer","agentId":"/root/presentation","result":"passed","reference":"web-next/test/story-authoring-check.mjs"},{"role":"qa-release-engineer","agentId":"/root/metadata","result":"passed","reference":"test/cinematicSceneAuthoring.test.js"}],
+      "handoff":"Metadata owns proposal and persistence contracts. Presentation owns the editor and cards. Root verifies integration."
+    },
+    {
       "id":"FE24-SCENE-LOCATION-IMAGES","title":"Choose a labelled location image for a scene",
       "complexity":"complex","reason":"Scene storage, writer attachments and staging share the selected setting.",
       "owner":"product-requirement-architect","ownerAgentId":"/root","dependsOn":[],

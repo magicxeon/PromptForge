@@ -2,6 +2,7 @@ import { createPrefixedId } from '../../repositories/schemaVersioning.js';
 import {storySkillProvenance} from './StorySkillProvenance.js';
 import {isSceneProductionComplete} from './CinematicAuthoringContinuity.js';
 import {normalizeSceneEvents} from '../../config/storyDirectingSkills.js';
+import {productionPlanFields} from './CinematicProductionPlan.js';
 
 const PURPOSES = new Set(['dialogue', 'action', 'montage', 'establishing', 'atmosphere', 'transition', 'dramatic']);
 
@@ -57,7 +58,7 @@ export function applySceneProposal(project, proposalId, now = new Date().toISOSt
     const hasProduction = (current.shots || []).length > 0;
     const reviewed = sceneOutlineFields(outline, index, proposal);
     for (const key of current.authorDirectedFields || []) {
-      if (['lighting','audioIntent','sceneEvents','blockingMap'].includes(key)) reviewed[key] = current[key];
+      if (['lighting','audioIntent','sceneEvents','blockingMap','productionPlan'].includes(key)) reviewed[key] = current[key];
     }
     return {
       ...current,
@@ -193,6 +194,7 @@ export function updateSceneOutline(project, sceneId, input, now = new Date().toI
     sceneEvents: input?.sceneEvents ?? scene.sceneEvents,
     lighting: input?.lighting ?? scene.lighting,
     blockingMap: input.blockingMap ?? scene.blockingMap,
+    productionPlan: input.productionPlan === undefined ? scene.productionPlan : input.productionPlan,
     audioIntent: input?.audioIntent ?? scene.audioIntent,
     objective: input?.objective,
     location: input?.location,
@@ -208,7 +210,7 @@ export function updateSceneOutline(project, sceneId, input, now = new Date().toI
     dialogueTargetPercent: input?.dialogueTargetPercent,
     characterIds: input?.characterIds
   }, Math.max(0, Number(scene.orderKey || 1) - 1), allowedCharacterIds);
-  const edits = ['sceneEvents','lighting','audioIntent','blockingMap'].filter(key => input[key] !== undefined
+  const edits = ['sceneEvents','lighting','audioIntent','blockingMap','productionPlan'].filter(key => input[key] !== undefined
     && JSON.stringify(outline[key]) !== JSON.stringify(scene[key] ?? (key === 'sceneEvents' ? [] : '')));
   if (edits.length) scene.authorDirectedFields = [...new Set([...(scene.authorDirectedFields || []),...edits])];
   Object.assign(scene, sceneOutlineFields(outline, Math.max(0, Number(scene.orderKey || 1) - 1), {
@@ -274,6 +276,7 @@ function sceneOutlineFields(outline, index, proposal) {
     ...(outline.lighting !== undefined && {lighting:outline.lighting}),
     ...(outline.audioIntent !== undefined && {audioIntent:outline.audioIntent}),
     ...(outline.blockingMap !== undefined && {blockingMap:outline.blockingMap}),
+    ...productionPlanFields(outline.productionPlan),
     entryState: outline.entryState,
     exitState: outline.exitState,
     emotionalStart: outline.emotionalStart,
@@ -303,6 +306,7 @@ function normalizeOutline(value, index, allowedCharacterIds) {
     lighting: text(value?.lighting,500),
     audioIntent: text(value?.audioIntent,500),
     ...(value?.blockingMap !== undefined && {blockingMap:text(value.blockingMap,2000)}),
+    ...productionPlanFields(value?.productionPlan),
     entryState: text(value?.entryState, 1000),
     exitState: text(value?.exitState, 1000),
     emotionalStart: text(value?.emotionalStart, 500),

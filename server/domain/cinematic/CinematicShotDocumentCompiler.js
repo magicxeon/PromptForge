@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { shotEnvironmentSource } from './CinematicSceneEnvironment.js';
 import {withoutFrameAdvice} from './StoryContinuityFrame.js';
 import { projectVideoDirection } from './CinematicProjectVideoDirection.js';
 import { resolveShotCastIds } from './CinematicCastCoverage.js';
@@ -126,7 +127,7 @@ export function shotPromptSourceFingerprint(project, scene, shot) {
     })),
     looks: shot.wardrobeLookIds, sceneLooks: scene.wardrobeLookIds,
     scene: [scene.location, scene.time, scene.weather, scene.lighting, scene.castMode, scene.castAssignmentIds],
-    environment: scene.approvedEnvironmentSource?.sourceFingerprint,
+    environment: shotEnvironmentSource(scene, shot)?.sourceFingerprint,
     environmentEnabled: scene.environmentReferenceEnabled,
     frame: shot.approvedStoryboardSource?.sourceFingerprint, referenceMode: shot.videoReferenceMode
   }))).digest('hex');

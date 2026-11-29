@@ -144,3 +144,33 @@
   overflow-wrap: anywhere;
 }
 .story-scene-treatment h4 { margin: 0 0 .5rem; }
+.story-plan-marks,.story-plan-mark,.story-plan-symbol {display:inline-flex;align-items:center;}
+.story-plan-marks {flex-wrap:wrap;gap:.35rem;}
+.story-plan-lines {display:grid;gap:.35rem;min-width:0;margin:.35rem 0;}
+.story-plan-mark {min-width:0;gap:.45rem;align-items:baseline;overflow-wrap:anywhere;}
+.story-plan-symbol {align-self:flex-start;justify-content:center;flex:none;width:1.4rem;height:1.4rem;}
+.story-plan-mark[data-value="seedance-2.5"] .story-plan-symbol {outline:1px solid currentColor;border-radius:.3rem;}
+.story-plan-opening {margin:.65rem 0;}
+.story-plan-opening p {white-space:pre-wrap;}
+button.story-shot-delete { color: #9b302d; border-color: #dbc1bf; }
+.story-arrange-footer {
+  border-top:1px solid #d6e1da;
+  padding:.5rem .75rem;
+  background:white;
+  border-radius:0 0 .6rem .6rem;
+}
+.story-arrange-footer button.story-shot-delete {
+  display:inline-flex;
+  width:100%;
+  align-items:center;
+  justify-content:center;
+  gap:.5rem;
+  min-height:2.5rem;
+  white-space:nowrap;
+}
+.story-arrange-footer button.story-shot-delete:hover {background:#fff2f1;}
+.story-dialog .story-actions button.story-shot-delete {
+  background:#993934;
+  color:white;
+  border-color:#993934;
+}

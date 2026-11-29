@@ -5,7 +5,7 @@ import {FileUp,Maximize2,Sparkles} from "lucide-react";
 import {useActor} from "../../lib/canonical";
 import {StoryAppliedSkills,StoryRunSkillPicker,useTakeStoryRunSkills} from "./StoryRunSkills";
 import {Dialog} from "../dub-sub/Dialog";
-import {proposeCinematicFullStory,saveCinematicFullStoryRevision,type getCinematicAuthoringManifest} from "../../../../web/src/features/cinematic/api/cinematicApi";
+import {proposeCinematicFullStory,reviewCinematicCanon,getCinematicProject,saveCinematicFullStoryRevision,type getCinematicAuthoringManifest} from "../../../../web/src/features/cinematic/api/cinematicApi";
 import {updateCinematicChapter} from "../../../../web/src/features/cinematic/api/cinematicSeriesApi";
 import {readStoryFile} from "../../../../web/src/features/cinematic/components/CinematicStoryFileImport";
 import {chapterRecoverySchema,storyEditorRecoveryId,useCinematicTextRecovery} from "../../../../web/src/features/cinematic/state/useCinematicTextRecovery";
@@ -26,6 +26,11 @@ export function ScriptPanel({project,owner,full,workflow,run,openPlan,requestSce
   const [expanded,setExpanded]=useState(false),[fileError,setFileError]=useState("");
   const [canonReview,setCanonReview]=useState<{key:string;titles:string[];content:string;previous:string;version:number;provenance:NonNullable<typeof generated>["provenance"]}|null>(null);
   const [canonError,setCanonError]=useState("");
+  const [missingPlans,setMissingPlans]=useState<NonNullable<typeof generated>["missingShotPlans"]>();
+  const planReport=missingPlans && (missingPlans.length
+    ? <details className="story-note"><summary>{t("canonUpdatedShotPlans",{count:missingPlans.length})}</summary>
+        <ul>{missingPlans.map((item,i)=><li key={i}>{item.episode} › {item.scene} › {item.shot}</li>)}</ul></details>
+    : <p role="status">{t("canonPlansClear")}</p>);
   const active=owner?.fullStoryVersions.find(v=>v.id===owner.activeFullStoryVersionId);
   const initial=full?active?.content||"":project.chapterStory;
   const revision=full?active?.id||"":project.activeChapterVersionId||"";
@@ -80,20 +85,29 @@ export function ScriptPanel({project,owner,full,workflow,run,openPlan,requestSce
     <div className="story-actions" role="group" aria-label={t("destination")}>
       {owner && <button disabled={recovery.dirty || recovery.pending} onClick={()=>void run(async()=>{
         setCanonError("");
+        setMissingPlans(undefined);
         try {
-          const result=await proposeCinematicFullStory(owner.id,owner.version,"","sync_canon");
-          if(result.sourceKey)setCanonReview({key:result.sourceKey,titles:result.sourceTitles||[],content:result.fullStory,
-            previous:active?.content||"",version:owner.version,provenance:result.provenance});
+          const result=await reviewCinematicCanon(owner.id,owner.version);
+          setMissingPlans(result.updatedShotPlans);
+          if(!("plansOnly" in result) && result.sourceKey)setCanonReview({key:result.sourceKey,titles:result.sourceTitles||[],content:result.fullStory,
+            previous:active?.content||"",version:result.reviewVersion,provenance:result.provenance});
+          return {project:await getCinematicProject(owner.id)};
         } catch(error) {
-          if ((error as {code?:string}).code==="cinematic_canon_no_changes")setCanonError(t("canonNoChanges"));
+          if ((error as {code?:string}).code==="cinematic_canon_no_changes"){
+            setMissingPlans([]);
+            setCanonError(t("canonNoChanges"));
+            return {project:await getCinematicProject(owner.id)};
+          }
           else throw error;
         }
       },"draft")}>{t("canonReview")}</button>}
     </div>
     {canonError && <p role="status">{canonError}</p>}
+    {!canonReview && planReport}
     {canonReview && owner && <Dialog label={t("canonReview")} onClose={()=>setCanonReview(null)}>
       <h2>{t("canonReview")}</h2><p>{t("canonEpisodes",{titles:canonReview.titles.join(" · ")})}</p>
       <details><summary>{t("canonPrevious")}</summary><p className="story-prose">{canonReview.previous}</p></details>
+      {planReport}
       <label>{t("canonProposed")}<textarea rows={14} maxLength={max} value={canonReview.content}
         onChange={e=>setCanonReview({...canonReview,content:e.target.value})}/></label>
       <p>{t("canonImpact")}</p><footer><button onClick={()=>setCanonReview(null)}>{t("cancel")}</button>

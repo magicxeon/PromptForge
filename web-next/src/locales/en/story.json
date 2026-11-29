@@ -13,6 +13,8 @@
     "empty": "Add positions or a light direction when the scene needs continuity."
   },
   "canonReview": "Review saved episodes for Canon",
+  "canonUpdatedShotPlans": "Added production plans to {{count}} shots",
+  "canonPlansClear": "All unfinished shots have production plans.",
   "canonEpisodes": "Episodes included · {{titles}}",
   "canonPrevious": "Read current Canon",
   "canonProposed": "Proposed Canon · edit before confirming",

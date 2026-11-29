@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import {SceneDirectionSummary} from "./SceneDirectionSummary";
+import {ProductionMarks} from "./StoryProductionPlan";
 import type { CinematicScene,CinematicSceneProposal } from "../../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 
 export type SourceRange = {start:number; origins:number[]};
@@ -34,6 +35,8 @@ export function SceneRangeReview({proposal,paragraphs,ranges,onChange,disabled,e
         {text.map((paragraph,i)=><p key={i}><small>{range.start+i}</small> {paragraph}</p>)}
       </details>
       <SceneDirectionSummary scene={{...scene,sceneEvents:range.origins.flatMap(i=>proposal.scenes[i].sceneEvents??[])}}/>
+      {!continued && <ProductionMarks plan={scene.productionPlan} scene/>}
+      {!continued && scene.productionPlan?.establishingSuggestion && <p>{t("stage.plan.suggestion")} · {scene.productionPlan.establishingSuggestion}</p>}
       {(canSplit || canMerge) && <details className="story-range-adjust">
         <summary>{t("brief.rangeTools")}</summary>
         <div className="story-range-tools">

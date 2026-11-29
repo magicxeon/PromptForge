@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { shotEnvironmentSource } from './CinematicSceneEnvironment.js';
 import {previousStoryShot,continuityFrameDetail} from './StoryContinuityFrame.js';
 import templates from '../../config/cinematic/story-shot-templates.v1.json' with { type: 'json' };
 import { resolveShotCastIds } from './CinematicCastCoverage.js';
@@ -100,7 +101,7 @@ export function storyPromptReferences(scene, shot, people, includeOpening, proje
     if (prior?.shot.id === frame.sourceShotId) add('continuity',prior.shot.title,frame,{description:continuityFrameDetail(shot)});
   }
   if (scene.environmentReferenceEnabled !== false) {
-    const setting = scene.approvedEnvironmentSource;
+    const setting = shotEnvironmentSource(scene, shot);
     add('location', setting?.location || scene.location || scene.title, setting, setting?.description && {description: setting.description});
   }
   for (const {person, referenceName, reference, outfitId, visible} of people) if (visible) {
@@ -150,11 +151,12 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
   const cues = dialogue.cues.length || sections.dialoguePerformance ? dialogue.cues : (shot.dialogueCues || []);
   const people = storyPromptPeople(project, scene, shot, kind === 'seedance', cues, sections.opening || shot.visibleMoment);
   const references = storyPromptReferences(scene, shot, people, kind !== 'still',project);
+  const shotLocation = references.find(reference => reference.role === 'location')?.name || scene.location;
   const characters = people.map(({person, visible}, i) =>
     `Character ${i + 1}: ${person.displayName}. ${kind !== 'seedance' && person.storyRole || ''} ${visible ? '' : 'Voice only, off-screen.'}`.trim()).join('\n');
   const direction = project.writingSettings?.direction || {};
   const aspect = direction.aspectRatio || project.aspectRatio || project.setup?.aspectRatio;
-  const location = joined(scene.location, scene.time, scene.weather, scene.environmentPrompt, scene.synopsis || scene.storyChange, sections.scene);
+  const location = joined(shotLocation, scene.time, scene.weather, scene.environmentPrompt, scene.synopsis || scene.storyChange, sections.scene);
   const start = joined(shot.continuityEntry, opening || shot.visibleMoment || shot.blocking);
   const end = joined(shot.continuityExit, shot.transitionToNext);
   const light = joined(scene.lighting, sections.lighting || shot.lighting) || 'Match the established direction of light and preserve visible shadow detail.';
@@ -163,7 +165,7 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
   let prompt;
   if (kind === 'still') {
     const fields = {
-      SCENE: joined(scene.location, scene.time, scene.weather, scene.environmentPrompt,
+      SCENE: joined(shotLocation, scene.time, scene.weather, scene.environmentPrompt,
         scene.blockingMap && 'Use these positions to compose the visible opening frame.', scene.blockingMap),
       SUBJECT: joined(sections.opening || shot.continuityEntry || shot.visibleMoment || shot.blocking || sections.scene?.split('\n')[0],
         people.filter(p => p.visible).map(p => p.person.displayName).join(', ')) || scene.synopsis || shot.title,
@@ -186,7 +188,7 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
       'REFERENCE MAPPING': storyVideoReferenceMapping(references),
       CONTINUITY: joined(templates.video.continuity, sections.continuity, scene.blockingMap && 'Spatial anchors govern continuity. Frame only the scripted visible action.', scene.blockingMap),
       'CHARACTER IDENTIFICATION': characters || (kind === 'flow' && 'No assigned characters. Preserve the subjects described in the scene.'),
-      SCENE: kind === 'seedance' ? joined(scene.location,scene.time,scene.weather,sections.scene) : location || shot.title,
+      SCENE: kind === 'seedance' ? joined(shotLocation,scene.time,scene.weather,sections.scene) : location || shot.title,
       CAMERA: joined(sections.camera || joined(camera, shot.cameraMovement), shot.gaze, shot.cameraDirectionNotes) || 'Keep the focal action readable.',
       'ACTION TIMELINE': joined(...events.sort((first, second) => first.time - second.time).map(event => event.text), end),
       PERFORMANCE: joined(dialogue.performance, shot.performanceCue || shot.performance, shot.emotionalTarget, templates.video.performance),

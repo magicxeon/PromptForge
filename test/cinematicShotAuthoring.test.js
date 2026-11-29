@@ -8,6 +8,47 @@ import {
   updateShotDocument
 } from '../server/domain/cinematic/CinematicShotAuthoring.js';
 
+test('accepting an establishing suggestion prepends it once and keeps the existing shot order', () => {
+  const current = scene();
+  current.productionPlan = {importance:'key', reason:'Witness arrival', kind:'narrative', model:'standard',
+    modelReason:'Static camera', establishingSuggestion:'The harbor clock glows at midnight.'};
+  const project = {scenes:[current]};
+  const first = createManualShot(project, current.id).shot;
+  const second = createManualShot(project, current.id).shot;
+  assert.equal(first.productionPlan, undefined);
+  const opening = createManualShot(project, current.id, {establishing:true}).shot;
+  assert.match(opening.shotDocument, /The harbor clock glows at midnight/);
+  assert.equal(opening.productionPlan.kind, 'establishing');
+  assert.deepEqual(current.shotOrder, [opening.id, first.id, second.id]);
+  assert.deepEqual(current.shots.map(shot => shot.orderKey), [1,2,3]);
+  assert.equal(current.productionPlan.establishingSuggestion, '');
+  assert.throws(() => createManualShot(project, current.id, {establishing:true}), {code:'cinematic_establishing_shot_unavailable'});
+});
+
+test('shot plan survives acceptance and manual model override independently of the editable shot text', () => {
+  const current = scene();
+  const project = {activeChapterVersionId:'chapter-rev-1', scenes:[current], shotProposals:[]};
+  const productionPlan = {importance:'key', reason:'The audience sees her recognize him.', kind:'emotional',
+    model:'seedance-2.5', modelReason:'Her smile fades before she turns away.', establishingSuggestion:''};
+  function apply() {
+    const proposal = createShotProposal({sceneId:current.id, sourceSceneVersion:current.version,
+      sourceChapterRevisionId:'chapter-rev-1', shots:[{title:'Recognition', shotDocument:'She turns.', productionPlan}]});
+    project.shotProposals.push(proposal);
+    applyShotProposal(project, current.id, proposal.id);
+  }
+  apply();
+  const shot = current.shots[0];
+  const edit = {title:shot.title, shotDocument:shot.shotDocument, expectedShotVersion:shot.version};
+  assert.deepEqual(shot.productionPlan, productionPlan);
+  assert.throws(() => updateShotDocument(project, current.id, shot.id, {...edit, productionPlan:{...productionPlan, model:'invalid'}}),
+    {code:'cinematic_production_plan_invalid'});
+  const override = {...productionPlan, model:'standard', modelReason:'The writer chose a simple hold.'};
+  updateShotDocument(project, current.id, shot.id, {...edit, productionPlan:override});
+  apply();
+  assert.deepEqual(current.shots[0].productionPlan, override);
+  assert.equal(current.shots[0].shotDocument, 'She turns.');
+});
+
 test('Shot bindings validate Scene membership and preserve off-screen speaker identity', () => {
   const current = scene();
   const project = { scenes: [current], castAssignments: [{ id: 'lalin', displayName: 'Lalin', active: true }] };

@@ -1,4 +1,6 @@
 {
+  "deleteShot":"ลบช็อต",
+  "deleteShotConfirm":"ลบช็อต “{{name}}” ออกจากซีนนี้หรือไม่? ลบแล้วจะกู้คืนไม่ได้",
   "cardRole":{"location":"สถานที่","character":"ตัวละคร"},
   "cardUnsaved":"ยังไม่ได้บันทึกพรอมป์ {{format}}",
   "continuity":"เฟรมจากช็อตก่อน",

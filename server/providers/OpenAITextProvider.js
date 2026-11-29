@@ -1,5 +1,6 @@
 import { loadPromptRecipe } from '../config/prompt-recipes/loadPromptRecipe.js';
 import {sceneEventIds} from '../config/storyDirectingSkills.js';
+import {productionPlanSchema} from '../domain/cinematic/CinematicProductionPlan.js';
 import { storyAuthoringConfiguration } from '../config/cinematicStoryConfiguration.js';
 import {
   CINEMATIC_SCENE_ENVIRONMENT_SCHEMA,
@@ -143,7 +144,7 @@ const CINEMATIC_CHAPTER_SCENES_SCHEMA = Object.freeze({
           'title', 'synopsis', 'purpose', 'objective', 'location', 'time', 'weather',
           'environment', 'entryState', 'exitState', 'emotionalStart', 'emotionalEnd',
           'transitionIntent', 'targetDurationSeconds', 'dialogueTargetPercent', 'characterIds','sourceStartParagraph',
-          'sceneEvents', 'lighting', 'audioIntent', 'blockingMap'
+          'sceneEvents', 'lighting', 'audioIntent', 'blockingMap', 'productionPlan'
         ],
         properties: {
           title: { type: 'string' },
@@ -156,6 +157,7 @@ const CINEMATIC_CHAPTER_SCENES_SCHEMA = Object.freeze({
           sceneEvents: {type:'array', maxItems:sceneEventIds.length, items:{type:'string',enum:sceneEventIds}},
           lighting: {type:'string'},
           blockingMap: {type:'string'},
+          productionPlan: productionPlanSchema,
           audioIntent: {type:'string'},
           environment: { type: 'string' },
           entryState: { type: 'string' },
@@ -588,7 +590,7 @@ export class OpenAITextProvider {
           instructions,
           input: sceneImage ? [{role:'user',content:[
             {type:'input_text',text:JSON.stringify(input)},
-            {type:'input_image',image_url:`data:${sceneImage.mimeType};base64,${sceneImage.data}`}
+            ...[sceneImage].flat().map(image => ({type:'input_image',image_url:`data:${image.mimeType};base64,${image.data}`}))
           ]}] : JSON.stringify(input),
           ...(reasoningEffort && {reasoning: { effort: reasoningEffort }}),
           text: {
