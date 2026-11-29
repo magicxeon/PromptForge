@@ -1,4 +1,6 @@
 {
+  "removeImage": "Remove from scene",
+  "removeImageConfirm": "Remove this reference image from the scene?",
   "chooseLocationImage": "Choose a setting image",
   "imageLocation": "Location in this image",
   "imageDescription": "Image description (optional)",

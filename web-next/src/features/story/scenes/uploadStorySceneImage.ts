@@ -10,6 +10,12 @@ export const sceneImageTargetSchema=z.object({
 });
 
 export async function uploadStorySceneImage(blob:Blob,target:Omit<z.infer<typeof sceneImageTargetSchema>,"title"> & {preserveReferenceSetting?:true},fileError:string,epoch=getIdentitySnapshot().epoch) {
+  const ref=await uploadStoryReference(blob,fileError,epoch);
+  return approveCinematicSceneEnvironment(target.projectId,target.sceneId,{expectedVersion:target.expectedVersion,
+    referenceAssetId:ref.referenceId,preserveReferenceSetting:target.preserveReferenceSetting});
+}
+
+export async function uploadStoryReference(blob:Blob,fileError:string,epoch=getIdentitySnapshot().epoch) {
   function checkIdentity() {
     const identity=getIdentitySnapshot();
     if(!identity.ready||identity.epoch!==epoch)throw new DOMException("Identity changed","AbortError");
@@ -25,6 +31,5 @@ export async function uploadStorySceneImage(blob:Blob,target:Omit<z.infer<typeof
   checkIdentity();
   const ref=await uploadGenerationReference(data,"style_reference","story-scene");
   checkIdentity();
-  return approveCinematicSceneEnvironment(target.projectId,target.sceneId,{expectedVersion:target.expectedVersion,
-    referenceAssetId:ref.referenceId,preserveReferenceSetting:target.preserveReferenceSetting});
+  return ref;
 }

@@ -177,6 +177,8 @@ export function updateCinematicShotDocument(projectId: string, sceneId: string, 
 } & ({
   storyOutfitIds:Record<string,string>;
 } | {
+  continuityFrame:{sourceShotId:string;referenceAssetId:string}|null;
+} | {
   artDirection:string;
 } | {
   promptOnly: true;

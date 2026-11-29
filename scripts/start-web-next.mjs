@@ -6,6 +6,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { homeIdentity, homeServer } from './web-next-home.mjs';
+import { developmentAdminFixtureId } from '../server/config/authPolicy.js';
 import { developmentApiEnvironment, developmentApiReady } from './authentication/development-startup.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,8 +103,8 @@ async function clearPreviousListener(targetPort) {
 }
 
 try {
-  if (process.argv.slice(2).some(arg => !['--stop','--restart-api'].includes(arg))) {
-    throw new Error('Usage: node scripts/start-web-next.mjs [--stop | --restart-api]');
+  if (process.argv.slice(2).some(arg => !['--stop','--restart-api','--home'].includes(arg))) {
+    throw new Error('Usage: node scripts/start-web-next.mjs [--stop | --restart-api] [--home]');
   }
   if (!process.argv.includes('--stop') && (!existsSync(vite) || !existsSync(config))) {
     throw new Error('Frontend dependencies/config are missing. Run npm.cmd install from the repository root.');
@@ -111,10 +113,43 @@ try {
     await clearPreviousListener(port);
     console.log(`Port ${port} is clear. API port 6500 was not touched.`);
   } else {
+    let mobile;
+    const homeHost = '192.168.1.200';
+    if (process.argv.includes('--home')) {
+      if (!Object.values(os.networkInterfaces()).flat().some(entry => entry?.address === homeHost)) throw new Error('Home interface ' + homeHost + ' is unavailable.');
+      const settings = { ...dotenv.parse(readFileSync(path.join(root, '.env'))), ...process.env };
+      if ((settings.NODE_ENV || 'development') !== 'development' || settings.AUTH_DEV_BYPASS_ENABLED !== 'true' ||
+          (settings.AUTH_DEV_BYPASS_ROLE || settings.UTH_DEV_BYPASS_ROLE) !== 'admin') throw new Error('Home mode requires the local development admin fixture.');
+      const build = spawnSync(process.execPath, [vite, 'build', '--config', config], { cwd: path.join(root, 'web-next'), stdio: 'inherit' });
+      if (build.status !== 0) throw new Error('Mobile frontend build failed.');
+      const identity = homeIdentity(path.join(process.env.LOCALAPPDATA || os.homedir(), 'ModelPromptForge', 'home-pairing'), homeHost);
+      mobile = homeServer(identity, homeHost + ':' + port, path.join(root, 'web-next', 'dist'));
+    }
     await clearPreviousListener(port);
-    if (process.argv.includes('--restart-api')) await clearPreviousListener(apiPort);
+    if (process.argv.includes('--restart-api')) {
+      await clearPreviousListener(apiPort);
+      if (process.platform === 'win32') {
+        const backup = spawnSync('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+          '-File', path.join(root, 'scripts', 'backup-server-data.ps1')
+        ], { cwd: root, stdio: 'inherit', windowsHide: true });
+        if (backup.error) throw backup.error;
+        if (backup.status !== 0) throw new Error('Server data backup failed. Startup stopped.');
+      }
+    }
     await ensureBackend();
-    console.log(`Starting Image Playground at http://localhost:${port} (API: port 6500).`);
+    if (mobile) {
+      const response = await fetch('http://127.0.0.1:' + apiPort + '/api/me', { redirect: 'error', signal: AbortSignal.timeout(3000) });
+      const actor = response.ok && await response.json();
+      if (actor?.authMode !== 'development_bypass' || actor.role !== 'admin' || actor.userId !== developmentAdminFixtureId)
+        throw new Error('The running API did not confirm the development admin fixture.');
+      await new Promise((resolve, reject) => {
+        mobile.once('error', reject);
+        mobile.listen(port, homeHost, resolve);
+      });
+      console.log('Paired phone: https://' + homeHost + ':' + port);
+    }
+    console.log(`Starting Web Next at http://localhost:${port}.`);
     // Explicit absolute markers let the next invocation identify this exact workspace's listener.
     const envFile = path.join(root, '.env');
     const proxySecret = process.env.WEB_NEXT_PROXY_SECRET ??
@@ -127,8 +162,8 @@ try {
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     process.once('exit', stop);
-    child.once('error', error => { console.error(error.message); process.exitCode = 1; });
-    child.once('exit', code => { process.exitCode = code ?? 0; });
+    child.once('error', error => { mobile?.close(); console.error(error.message); process.exitCode = 1; });
+    child.once('exit', code => { mobile?.close(); mobile?.closeAllConnections(); process.exitCode = code ?? 0; });
   }
 } catch (error) {
   console.error(error.message);

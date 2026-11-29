@@ -24,7 +24,7 @@ export const cinematicShotWriterPreparationSchema = z.object({
     missingCharacters:z.array(z.string()).optional(),
     reviewNotes:z.array(z.string()).optional(),
     kind: z.enum(['still','flow','seedance']), text: z.string(), sourceFingerprint: z.string(), ready: z.boolean(),
-    references: z.array(z.object({number: z.number().int().positive(), role: z.enum(['opening','location','character']),
+    references: z.array(z.object({number: z.number().int().positive(), role: z.enum(['opening','location','character','continuity']),
       name: z.string(), description:z.string().optional(), assetId: z.string(), imageUrl: z.string(), castAssignmentId:z.string().optional(), outfitId:z.string().optional()}))
   }).optional(),
   dialogue: z.object({

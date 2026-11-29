@@ -12,7 +12,6 @@
     "dev": "nodemon server/server.js",
     "dev:server": "nodemon server/server.js",
     "dev:web": "node scripts/start-web-next.mjs",
-    "dev:web:legacy": "npm run dev --workspace web",
     "dev:web-next": "node scripts/start-web-next.mjs",
     "stop:web-next": "node scripts/start-web-next.mjs --stop",
     "build:web-next": "npm run build --workspace web-next",

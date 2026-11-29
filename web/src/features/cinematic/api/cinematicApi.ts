@@ -429,7 +429,7 @@ export function approveCinematicSceneEnvironment(projectId: string, sceneId: str
   expectedVersion: number; location?: string; description?: string; preserveReferenceSetting?: true
 } & (
   {jobId: string; reuse?: boolean} | {referenceAssetId: string} | {reuseSceneId: string; reuseAssetId?: string} |
-  {selectedAssetId: string} | {editAssetId: string}
+  {selectedAssetId: string} | {editAssetId: string} | {removeAssetId: string}
 )) {
   return apiRequest(`${cinematicEnvironmentPath(projectId, sceneId)}/approve`, { method: 'POST', body: input, schema: cinematicProjectSchema });
 }

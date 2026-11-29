@@ -111,7 +111,7 @@ export function SceneStage({project,scene,run,aspectRatio,editTreatment,error}:{
     <div className="story-looksheet"><h3>{t("stage.looksheet")}</h3>
       {image?<MediaImage className="story-stage-image" src={image.thumbnailUrl||image.imageUrl} alt={scene.title}/>:
         <div className="story-stage-placeholder"><ImagePlus aria-hidden size={26}/><span>{t("stage.optionalImage")}</span></div>}
-      {image && <label><input type="checkbox" checked={scene.environmentReferenceEnabled!==false} onChange={event=>{
+      {image && <label className="story-reference-toggle"><input type="checkbox" checked={scene.environmentReferenceEnabled!==false} onChange={event=>{
         const referenceEnabled=event.currentTarget.checked;
         void run(async()=>({project:await saveCinematicSceneEnvironment(project.id,scene.id,{
           expectedVersion:project.version,expectedSceneVersion:scene.version??1,referenceEnabled

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {withoutFrameAdvice} from './StoryContinuityFrame.js';
 import { projectVideoDirection } from './CinematicProjectVideoDirection.js';
 import { resolveShotCastIds } from './CinematicCastCoverage.js';
 import { estimateDialogueSpeech, assessDialogueShot } from './CinematicDialogueTiming.js';
@@ -29,7 +30,7 @@ const SECTION_ALIASES = Object.freeze({
 export function compileCinematicShotDocument(shot, scene = {}, cast = []) {
   const source = String(shot?.shotDocument || '').trim();
   if (!source || shot?.manualStoryboard === true) return null;
-  const sections = parseSections(source);
+  const sections = parseSections(withoutFrameAdvice(source));
   const timeline = parseTimeline(sections.timeline, Number(shot.durationMs || 0));
   const firstEvent = timeline[0]?.description || '';
   const lastEvent = timeline.at(-1)?.description || '';

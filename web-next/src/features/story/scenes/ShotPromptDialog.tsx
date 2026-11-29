@@ -18,6 +18,7 @@ import {PromptReferenceImage,usePromptReferenceImages} from "./PromptReferenceIm
 import {OpeningFramePicker} from "./OpeningFramePicker";
 import {ShotArtDirection} from "./ShotArtDirection";
 import {StoryWardrobePicker} from "./StoryWardrobePicker";
+import {PreviousFrameAdvice,previousFrameSuggestions} from "./PreviousFrameAdvice";
 import {StoryPromptReviewDialog,useStoryPromptReview} from "./StoryPromptReview";
 import {outputStorageKey} from "../../playground/state/imageDraft";
 import "./promptTranslations";
@@ -222,6 +223,9 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
       </li>)}</ol> : <p>{format === "legacy" || !prepared && savedText && !savedRefs ? label("unknownRefs") :
         listedRefs ? label("noRefs") : current.isError ? label("refsError") : label("loadingRefs")}</p>}
       {current.isError && <button onClick={()=>void current.refetch()}>{label("retry")}</button>}
+      {format!=="legacy" && <PreviousFrameAdvice project={project} scene={scene} suggestions={previousFrameSuggestions(project,scene,[shot])}
+        run={run} disabled={preparing || saving || text!==savedText || artDirty || stale}
+        onSaved={version=>{setSourceVersion(version);setPrepared(undefined);setCopied(false);setLocalError("");}}/>}
       {format!=="legacy" && <StoryWardrobePicker project={project} scene={scene} shot={shot}
         members={wardrobeMembers}
         run={run} disabled={preparing || saving || text!==savedText || artDirty || stale}

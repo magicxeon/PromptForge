@@ -1,4 +1,6 @@
 {
+  "removeImage": "ลบรูปจากซีน",
+  "removeImageConfirm": "ลบภาพอ้างอิงนี้จากซีนหรือไม่?",
   "chooseLocationImage": "เลือกภาพสถานที่ของซีนนี้",
   "imageLocation": "สถานที่ในภาพ",
   "imageDescription": "คำอธิบายภาพ (ไม่บังคับ)",

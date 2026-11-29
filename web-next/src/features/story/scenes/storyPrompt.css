@@ -109,3 +109,8 @@ dialog:has(> .story-prompt-dialog[data-expanded="true"]),dialog:has(> .story-mer
   .story-prompt-dialog[data-expanded="true"] .story-ref-content[data-open="false"] { display:none; }
   .story-prompt-dialog[data-expanded="true"] .story-ref-content[data-open="true"] { max-height:30dvh; overflow:auto; }
 }
+.story-continuity-advice { margin-block: .65rem; padding: .65rem .9rem; border-inline-start: 3px solid #548370; border-radius: .4rem; background: #edf4ef; color: #244337; overflow-wrap: anywhere; }
+.story-continuity-advice summary { cursor: pointer; font-weight: 600; }
+.story-continuity-advice[open] summary { margin-bottom: .6rem; }
+.story-continuity-advice label { display: grid; gap: .35rem; }
+.story-continuity-advice input { max-width: 100%; min-width: 0; }

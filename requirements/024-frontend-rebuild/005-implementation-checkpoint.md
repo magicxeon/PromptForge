@@ -116,7 +116,7 @@ Architecture map updated for the new scripts-owned launcher; no runtime data pat
 
 ### Launcher correction — refused API connection
 
-**Windows BAT restart.** `scripts/start-web-next.bat` now passes `--restart-api`. The launcher replaces an API on 6500 only after identifying this repository's exact local Web Next API command and rechecking process creation time. It waits for API health and auth configuration before opening Vite. The npm command without the flag still reuses a healthy backend. Run the BAT after active jobs finish.
+**Windows frontend startup.** Running `scripts/start-web-next.bat` starts Vite on port 6502. The launcher reuses a ready API on 6500 or starts it when missing, then checks health and auth configuration before launching Vite. Normal startup skips backup and does not restart a healthy API. The optional home mode checks the existing admin session configuration before serving a paired phone.
 
 Validation covered Node and PowerShell syntax, simulated acceptance of the workspace API and rejection of an unrelated listener, and read-only identification of the existing development API. The running API was left in place.
 

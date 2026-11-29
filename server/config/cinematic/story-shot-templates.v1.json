@@ -21,6 +21,7 @@
     "negative": "No music, background score or soundtrack music. No on-screen text, subtitles, captions, titles, lettering, logos, watermarks or interface elements. Avoid reversed eyelines, premature reactions and duplicated props."
   },
   "referenceRoles": {
+    "continuity": "match only the indicated visible continuity detail",
     "opening": "opening frame, pose and framing",
     "location": "set geometry, materials and light direction",
     "character": "this character’s face, hair and wardrobe"

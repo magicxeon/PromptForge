@@ -147,6 +147,16 @@ Database review ครอบคลุม ownership โดย Architecture; ไ�
 ผลตรวจเอกสารรอบM0เดิม: local Markdown links ของ000–004 resolve ครบและไม่มี Unicode replacement character.
 ณรอบM0นั้น M1–M4ยังไม่เริ่ม; สถานะล่าสุดM1/U1และruntimeevidenceให้อ่าน005/task-plan.json.
 
+### งานค้าง · ยุติ frontend Momelo รุ่นเก่า (2026-11-29)
+
+**สถานะ:** รอดำเนินการ เป้าหมายคือให้ Web Next เป็น frontend เดียวที่ต้องติดตั้ง build และ deploy โดยยังใช้งานฟังก์ชันเดิมของ Web Next ได้ครบ
+
+1. **ย้ายโมดูลที่ใช้จริง** ไล่ทั้ง import โดยตรงและ dependency ต่อเนื่องจาก Web Next รวมถึง alias, styles, assets และหน้าที่ผู้ใช้เปิดผ่านลิงก์ ย้ายส่วนที่จำเป็นจาก `web/` ไปยังโมดูลกลางตาม capability แล้วแก้ผู้เรียกและย้ายชุดทดสอบที่คุ้มครองพฤติกรรมนั้น
+2. **ปลดทางเข้าเว็บเก่า** ตรวจ Express routes, static assets และ fallback ที่ยังส่งไฟล์จาก `web/dist` ย้ายปลายทางที่ Web Next ยังใช้ แล้วถอนการเสิร์ฟหน้าเก่า ถอนคำสั่ง dev/build รุ่นเก่าและแก้การอ้างอิงใน scripts, CI และ deployment ให้ใช้ Web Next คง `scripts/start-web-next.bat` และ API ที่เว็บใหม่เรียก
+3. **ลบหลังตรวจการย้าย** เมื่อ Web Next ทำงานได้โดยไม่มี workspace เก่า ให้ลบ frontend `web/` รวม `web/dist` ถอด workspace และ dependencies ที่หมดผู้ใช้ อัปเดต lockfile คู่มือเริ่มระบบ และแผนผังเจ้าของโมดูล ขอบเขตการลบครอบคลุมเฉพาะ frontend เก่าและสิ่งที่ใช้กับมันเท่านั้น
+
+**เกณฑ์รับงาน:** จาก checkout สะอาดต้องติดตั้งและ build ได้โดยไม่มี `web/` หรือไฟล์ build เก่าค้าง เปิดผ่าน launcher เดิมได้ ทดสอบการเข้าใช้ระบบ เปิดลิงก์ตรงและรีเฟรชหน้า Playground, Comparison, ประวัติ, Story & Shots และ Dub & Sub ได้ ตรวจว่า API และสื่อของผู้ใช้ยังเข้าถึงตามสิทธิ์เดิม และ deployment ไม่มีหน้าเว็บหรือ assets จาก build เก่า
+
 ### Comparison/Video requirement checkpoint (2026-11-20)
 
 ส่งมอบ006/007พร้อมflow,sourceownership,dependencies,tasksและacceptance; ปรับเมนู/

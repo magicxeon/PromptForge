@@ -166,6 +166,14 @@ test('Setting choices retain legacy and uploaded images, verify alternate reuse 
   const plan = await service.saveStoryPlan(project.id,{expectedVersion:version,approved:false,
     scenes:reopened.scenes.map(scene=>({...scene,environmentSources:[{assetId:'forged'}]}))},actor);
   assert.deepEqual(plan.scenes[0].environmentSources,reopened.scenes[0].environmentSources);
+  record = plan;
+  await apply(first.id,{removeAssetId:source.assetId});
+  assert.equal(record.scenes[0].approvedEnvironmentSource.assetId,'annex');
+  await apply(first.id,{removeAssetId:'annex'});
+  const cleared = await service.getProject(project.id, actor);
+  assert.deepEqual(cleared.scenes[0].environmentSources ?? [], []);
+  assert.ok(!cleared.scenes[0].approvedEnvironmentSource);
+  assert.equal(cleared.scenes[1].approvedEnvironmentSource.assetId,source.assetId);
 });
 
 test('Scene operations reject foreign actors, stale versions and unrelated candidate Jobs', async t => {

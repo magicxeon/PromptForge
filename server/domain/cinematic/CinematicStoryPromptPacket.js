@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {previousStoryShot,continuityFrameDetail} from './StoryContinuityFrame.js';
 import templates from '../../config/cinematic/story-shot-templates.v1.json' with { type: 'json' };
 import { resolveShotCastIds } from './CinematicCastCoverage.js';
 import { projectVideoDirection } from './CinematicProjectVideoDirection.js';
@@ -8,7 +9,7 @@ import {formatStoryPromptWholeSeconds, rebaseDirectionClocks} from './StoryPromp
 const joined = (...parts) => parts.filter(part => typeof part === 'string' && part.trim()).join('\n');
 const block = (title, text) => text ? `[${title}]\n${text}` : '';
 const seconds = milliseconds => Number((milliseconds / 1000).toFixed(3));
-const referenceRoleOrder = ['location','character','opening'];
+const referenceRoleOrder = ['location','character','opening','continuity'];
 const referenceNames = new Intl.Collator('th', {sensitivity:'base', numeric:true});
 
 export function orderStoryPromptReferences(references) {
@@ -64,7 +65,11 @@ export function storyPromptPeople(project, scene, shot, shotOnly = false, cues =
     ...(bindings || []).map(item => item.castAssignmentId),
     ...cues.map(cue => cue.speakerCastAssignmentId)
   ];
-  if (opening && !shot.castMode && !shot.castAssignmentIds?.length && !bindings?.length && scene.castMode !== 'none') {
+  // Older editors saved an empty speaker picker as "none" even when the
+  // scene had no cast choices. Recover those shots from their opening.
+  const emptyScenePicker = shot.castMode === 'none' && !scene.castAssignmentIds?.length
+    && Array.isArray(bindings) && !bindings.length;
+  if (opening && (!shot.castMode || emptyScenePicker) && !shot.castAssignmentIds?.length && !bindings?.length && scene.castMode !== 'none') {
     const cast = (project.castAssignments || []).filter(person =>
       !scene.castAssignmentIds?.length || scene.castAssignmentIds.includes(person.id));
     ids.push(...openingCastIds(opening,cast));
@@ -81,7 +86,7 @@ export function storyPromptPeople(project, scene, shot, shotOnly = false, cues =
     });
 }
 
-export function storyPromptReferences(scene, shot, people, includeOpening) {
+export function storyPromptReferences(scene, shot, people, includeOpening, project, selectedIds = []) {
   const references = [];
   function add(role, name, media, identity) {
     if (media?.assetId && media.imageUrl) references.push({
@@ -89,6 +94,11 @@ export function storyPromptReferences(scene, shot, people, includeOpening) {
     });
   }
   if (includeOpening) add('opening', shot.title, shot.approvedStoryboardSource);
+  const frame = shot.storyContinuityFrame;
+  if (project && frame && continuityFrameDetail(shot) && !selectedIds.includes(frame.sourceShotId)) {
+    const prior = previousStoryShot(project,scene,shot);
+    if (prior?.shot.id === frame.sourceShotId) add('continuity',prior.shot.title,frame,{description:continuityFrameDetail(shot)});
+  }
   if (scene.environmentReferenceEnabled !== false) {
     const setting = scene.approvedEnvironmentSource;
     add('location', setting?.location || scene.location || scene.title, setting, setting?.description && {description: setting.description});
@@ -139,7 +149,7 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
   const {sections, opening, timeline, dialogue} = prepared;
   const cues = dialogue.cues.length || sections.dialoguePerformance ? dialogue.cues : (shot.dialogueCues || []);
   const people = storyPromptPeople(project, scene, shot, kind === 'seedance', cues, sections.opening || shot.visibleMoment);
-  const references = storyPromptReferences(scene, shot, people, kind !== 'still');
+  const references = storyPromptReferences(scene, shot, people, kind !== 'still',project);
   const characters = people.map(({person, visible}, i) =>
     `Character ${i + 1}: ${person.displayName}. ${kind !== 'seedance' && person.storyRole || ''} ${visible ? '' : 'Voice only, off-screen.'}`.trim()).join('\n');
   const direction = project.writingSettings?.direction || {};

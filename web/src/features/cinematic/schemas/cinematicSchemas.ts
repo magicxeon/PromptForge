@@ -643,11 +643,12 @@ export const cinematicStoryboardBatchResponseSchema = z.object({
 const savedStoryPromptSchema = z.object({
   provenance:z.object(writingSkillTrace).optional(),
   text: z.string(), sourceFingerprint: z.string(),
-  references: z.array(z.object({number:z.number().int().positive(), role:z.enum(['opening','location','character']),
+  references: z.array(z.object({number:z.number().int().positive(), role:z.enum(['opening','location','character','continuity']),
     name:z.string(), description:z.string().optional(), assetId:z.string()})).optional()
 });
 
 export const cinematicShotSchema = z.object({
+  storyContinuityFrame:z.object({sourceShotId:z.string(),imageUrl:z.string(),assetId:z.string()}).nullish(),
   storyOutfitIds: z.record(z.string(), z.string()).optional(),
   manualStoryboard: z.boolean().optional(),
   manualStillAuthority: z.boolean().optional(),
@@ -758,7 +759,7 @@ export const mergedStoryPromptSchema = z.object({
   template:z.enum(['flow','seedance']), text:z.string(), sourceFingerprint:z.string(),
   shots:z.array(z.object({id:z.string(),title:z.string(),version:z.number(),sourceFingerprint:z.string(),
     startMs:z.number(),endMs:z.number()})),
-  references:z.array(z.object({number:z.number(),role:z.enum(['opening','character','location']),name:z.string(),description:z.string().optional(),assetId:z.string(),imageUrl:z.string(),
+  references:z.array(z.object({number:z.number(),role:z.enum(['opening','character','location','continuity']),name:z.string(),description:z.string().optional(),assetId:z.string(),imageUrl:z.string(),
     castAssignmentId:z.string().optional(),outfitId:z.string().optional()})),
   outdatedShotIds:z.array(z.string()).default([])
 });

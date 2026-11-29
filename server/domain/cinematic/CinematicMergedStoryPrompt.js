@@ -29,7 +29,7 @@ function selectShots(scene, ids) {
   return shots.sort((a,b) => a.orderKey - b.orderKey);
 }
 
-function prepareShot(project, scene, shot, first, shotOnly) {
+function prepareShot(project, scene, shot, first, shotOnly, selectedIds) {
   const document = compileCinematicShotDocument({...shot, manualStoryboard:false}, scene, project.castAssignments);
   const cues = document?.dialogue.cues ?? shot.dialogueCues ?? [];
   const people = storyPromptPeople(project, scene, shot, shotOnly, cues, document?.sections.opening || shot.visibleMoment);
@@ -54,7 +54,7 @@ function prepareShot(project, scene, shot, first, shotOnly) {
     people:people.map(({person,visible,reference,referenceName,outfitId}) => ({name:person.displayName, role:person.storyRole, visible,
       referenceId:visible && reference?.assetId, ...(outfitId && {referenceName,outfitId})})),
     missingCharacters:missingCharacterReferences(people),
-    references:storyPromptReferences(scene, shot, people, first)
+    references:storyPromptReferences(scene, shot, people, first, project, selectedIds)
   };
 }
 
@@ -91,7 +91,8 @@ export function compileMergedStoryPrompt(project, scene, shotIds, template) {
   const seedance = template === 'seedance';
   const setting = seedance ? lines(scene.location,scene.time,scene.weather)
     : lines(scene.location, scene.time, scene.weather, scene.environmentPrompt, scene.synopsis || scene.storyChange);
-  const parts = ordered.map((shot,index)=>prepareShot(project,scene,shot,index===0,seedance));
+  const selectedIds = ordered.map(shot=>shot.id);
+  const parts = ordered.map((shot,index)=>prepareShot(project,scene,shot,index===0,seedance,selectedIds));
   const references = orderStoryPromptReferences(parts.flatMap(part=>part.references));
   const shots = [], cues = [], findings = [];
   let cursorMs = 0;

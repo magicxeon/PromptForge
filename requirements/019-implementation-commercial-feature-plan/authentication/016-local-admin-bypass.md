@@ -8,6 +8,10 @@ continues to own permissions and commands. No production staff/MFA changes.
 
 ## Contract And Scope
 
+### Paired home phone
+
+`scripts/start-web-next.bat --home` enables an HTTPS gateway on 192.168.1.200:6502 for the development admin fixture. Only a paired phone presenting the pinned client certificate may enter. The gateway validates the browser origin before forwarding same-origin API calls to the existing loopback listener. Mobile uses the compiled Web Next UI. Restarting normally returns to desktop-only access. Pairing files stay in the Windows user's private profile. Stopping home mode and removing its pairing folder revokes the certificate for subsequent launches.
+
 - Canonical option `AUTH_DEV_BYPASS_ROLE=user|admin`, default user. Accept the
   user-requested spelling `UTH_DEV_BYPASS_ROLE` as an alias. Conflicting values
   or unknown roles deny startup. The option never enables bypass by itself.

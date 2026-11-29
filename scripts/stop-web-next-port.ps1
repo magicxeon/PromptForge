@@ -54,6 +54,8 @@ try {
         throw 'Use scripts/start-web-next.bat to run the workspace launcher.'
     }
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop)
+    # The paired HTTPS gateway exits with Vite. Only the loopback listener belongs to Vite.
+    if ($Port -eq 6502) { $listeners = @($listeners | Where-Object LocalAddress -in @('127.0.0.1','0.0.0.0','::')) }
     if ($Port -eq 6500 -and ($listeners | Where-Object LocalAddress -ne '127.0.0.1')) {
         throw 'API port 6500 has a non-loopback listener. Stop it from its own terminal if appropriate.'
     }

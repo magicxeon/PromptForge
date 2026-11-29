@@ -16,7 +16,7 @@ those contracts without creating parallel generation pipelines.
 Run commands from the repository root:
 
 ```text
-npm run dev:web:legacy
+npm run dev:web-next
 npm run typecheck:web
 npm run lint:web
 npm run test:web

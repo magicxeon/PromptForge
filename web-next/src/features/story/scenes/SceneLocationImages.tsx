@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {useTranslation} from "react-i18next";
-import {Check, MapPin} from "lucide-react";
+import {Check, MapPin, Trash2} from "lucide-react";
+import {Dialog} from "../../dub-sub/Dialog";
 import type {CinematicProject, CinematicScene} from "../../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 import {approveCinematicSceneEnvironment} from "../../../../../web/src/features/cinematic/api/cinematicApi";
 import {MediaImage} from "../../../components/media/MediaImage";
@@ -22,6 +23,7 @@ export function SceneLocationImages({project,scene,run,disabled}:Props) {
   const saved=images(scene);
   const current=saved.find(item=>item.assetId===scene.approvedEnvironmentSource?.assetId);
   const [editing,setEditing]=useState(false);
+  const [removing,setRemoving]=useState(false);
   const [location,setLocation]=useState("");
   const [description,setDescription]=useState("");
   const normalise=(value:string)=>value.trim().normalize().toLowerCase();
@@ -39,6 +41,7 @@ export function SceneLocationImages({project,scene,run,disabled}:Props) {
       await run(async()=>{
         const projectUpdate=await approveCinematicSceneEnvironment(project.id,scene.id,input);
         setEditing(false);
+        setRemoving(false);
         return {project:projectUpdate};
       });
     } finally {setPending(false);}
@@ -49,8 +52,8 @@ export function SceneLocationImages({project,scene,run,disabled}:Props) {
         aria-pressed={item.assetId===current?.assetId} title={item.description || item.location}
         onClick={()=>{if(item.assetId!==current?.assetId) void apply({expectedVersion:project.version,selectedAssetId:item.assetId});}}>
         <MediaImage src={item.thumbnailUrl || item.imageUrl} alt=""/>
-        <span>{item.assetId===current?.assetId && <Check size={14} aria-hidden/>}
-          {item.location || scene.title} · {index+1}</span>
+        <span className="story-location-index">{item.assetId===current?.assetId && <Check size={13} aria-hidden/>}{index+1}</span>
+        <span className="story-location-name">{item.location || scene.title}</span>
       </button>)}
     </div>}
     {current && <div className="story-location-caption">
@@ -63,7 +66,18 @@ export function SceneLocationImages({project,scene,run,disabled}:Props) {
       </> : <>
         <strong><MapPin size={15} aria-hidden/> {current.location || scene.location || scene.title}</strong>
         {current.description && <p>{current.description}</p>}
-        <button type="button" disabled={disabled||pending} onClick={()=>{setLocation(current.location||scene.location||scene.title);setDescription(current.description||"");setEditing(true);}}>{t("stage.editImageDetails")}</button>
+        <div className="story-looksheet-actions">
+          <button type="button" disabled={disabled||pending} onClick={()=>{setLocation(current.location||scene.location||scene.title);setDescription(current.description||"");setEditing(true);}}>{t("stage.editImageDetails")}</button>
+          <button type="button" className="danger" disabled={disabled||pending} onClick={()=>setRemoving(true)}><Trash2 size={16} aria-hidden/> {t("stage.removeImage")}</button>
+        </div>
+        {removing && <Dialog label={t("stage.removeImageConfirm")} onClose={()=>{if(!pending)setRemoving(false);}}>
+          <h3>{t("stage.removeImageConfirm")}</h3>
+          <MediaImage src={current.thumbnailUrl || current.imageUrl} alt={current.location || scene.title} style={{width:"100%",maxHeight:"28vh",objectFit:"contain"}}/>
+          <div className="story-looksheet-actions">
+            <button type="button" disabled={pending} onClick={()=>setRemoving(false)}>{t("stage.cancelImageDetails")}</button>
+            <button type="button" className="danger" disabled={disabled||pending} onClick={()=>void apply({expectedVersion:project.version,removeAssetId:current.assetId})}>{t("stage.removeImage")}</button>
+          </div>
+        </Dialog>}
       </>}
     </div>}
     {others.length>0 && <label>{t("stage.reuse")}<select value="" disabled={disabled||pending||editing} onChange={e=>{

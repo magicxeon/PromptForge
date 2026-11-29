@@ -79,7 +79,7 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
     try{await run(async()=>{
       const r=shot?await updateCinematicShotDocument(project.id,scene.id,shot.id,{
         expectedVersion:project.version,expectedShotVersion:shot.version,title:draft.title,durationMs:draft.seconds*1000,
-        shotDocument:draft.body,speakerBindings:draft.speakers,source:"manual",
+        shotDocument:draft.body,...(JSON.stringify(draft.speakers)!==JSON.stringify(original.speakers) && {speakerBindings:draft.speakers}),source:"manual",
         cameraDirectionNotes:draft.cameraDirectionNotes??original.cameraDirectionNotes,
       }):await updateCinematicSceneOutline(project.id,scene.id,{
         expectedVersion:project.version,expectedSceneVersion:scene.version,title:draft.title,synopsis:draft.body,

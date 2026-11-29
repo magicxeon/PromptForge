@@ -44,6 +44,36 @@ test('embedded shot clocks widen the action row and cannot be reintroduced by tr
 });
 
 const image = assetId => ({assetId, imageUrl:`/owned/${assetId}`});
+test('editing a shot in an uncast scene preserves references to actors in its opening', () => {
+  const {project,scene,shots} = fixture();
+  scene.castAssignmentIds = [];
+  project.castAssignments[0].displayName = 'เสี่ยวเม่ย';
+  project.castAssignments.push({id:'lord',displayName:'ท่านอ๋อง',storyReference:image('lord')});
+  const shot = shots[0];
+  Object.assign(shot,{castMode:'none',castAssignmentIds:[],speakerBindings:[],
+    shotDocument:'ภาพเปิด\nเสี่ยวเม่ยนั่งทางขวา เห็นไหล่ท่านอ๋องที่ขอบซ้าย'});
+  const single = () => compileStoryPromptPacket(project,scene,shot,compileCinematicShotDocument(shot,scene,project.castAssignments),'seedance');
+  for (const packet of [single(),compileMergedStoryPrompt(project,scene,['s1','s2'],'seedance')]) {
+    assert.deepEqual(packet.references.filter(ref=>ref.role==='character').map(ref=>ref.assetId).sort(),['kai','lord']);
+  }
+  scene.castMode = 'none';
+  assert.ok(!single().references.some(ref=>ref.role==='character'));
+});
+test('a continuity frame belongs only to a shot continuing an external predecessor', () => {
+  const {project,scene,shots} = fixture();
+  const shot = shots[1];
+  const single = () => compileStoryPromptPacket(project,scene,shot,
+    compileCinematicShotDocument(shot,scene,project.castAssignments),'seedance');
+  const hasFrame = packet => packet.references.some(ref => ref.role === 'continuity');
+  shot.shotDocument += '\nภาพต่อเนื่องจากช็อตก่อน: Match the hand on the window.';
+  assert.equal(hasFrame(single()),false);
+  shot.storyContinuityFrame = {...image('window-frame'),sourceShotId:'s1'};
+  assert.equal(single().references.at(-1).assetId,'window-frame');
+  assert.equal(hasFrame(compileMergedStoryPrompt(project,scene,['s2','s3'],'seedance')),true);
+  assert.equal(hasFrame(compileMergedStoryPrompt(project,scene,['s1','s2'],'seedance')),false);
+  shot.storyContinuityFrame.sourceShotId = 'stale';
+  assert.equal(hasFrame(single()),false);
+});
 test('legacy opening blocking supplies silent cast references across selected shots', () => {
   const {project,scene,shots} = fixture();
   project.castAssignments.push({id:'parent',displayName:'แม่ของเสี่ยวเม่ย',

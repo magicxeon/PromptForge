@@ -7,6 +7,7 @@ import {arrangeStoryShots, setStorySceneCompletion, setStoryShotCompletion} from
 import type {RunWriting} from "../data/useStoryWorkspace";
 import {SceneShotEditDialog} from "./SceneShotEditDialog";
 import {ShotPromptDialog} from "./ShotPromptDialog";
+import {ShotCardPrompt} from "./ShotCardPrompt";
 import {SceneStage} from "./SceneStage";
 import {StoryPromptStatus} from "./StoryPromptStatus";
 import {MergedStoryShots} from "./MergedStoryShots";
@@ -129,6 +130,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
         <div className="story-shot-content">
           {shot.shotPlanningStatus === "review_required" && <small>{t("sourceChanged")}</small>}
           {action && <section className="story-shot-action"><h5>{t("shotAction")}</h5><p>{action}</p></section>}
+          <ShotCardPrompt project={project} scene={scene} shot={shot}/>
           <div className="story-shot-toolbar">
           <details className="story-shot-details">
           <summary>{t("shotDocument")}</summary>

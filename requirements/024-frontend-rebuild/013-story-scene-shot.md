@@ -1,5 +1,9 @@
 # จากบทที่มีอยู่สู่ซีนและช็อตใน web-next
 
+หน้าวางฉากให้เลือกภาพอ้างอิงแล้วกดลบออกจากซีนผ่านกล่องยืนยัน เมื่อเอาภาพที่ใช้อยู่ออก ให้ใช้ภาพแรกที่เหลือ หรือกลับเป็นซีนไม่มีภาพ โดยคงภาพที่ใช้ในซีนอื่นไว้
+
+หน้าวางฉากให้เลือกภาพอ้างอิงแล้วกดลบออกจากซีนผ่านกล่องยืนยัน เมื่อเอาภาพที่ใช้อยู่ออก ให้ใช้ภาพแรกที่เหลือ หรือกลับเป็นซีนไม่มีภาพ โดยคงภาพที่ใช้ในซีนอื่นไว้
+
 หน้าสร้างซีรีส์ต้องแจ้งใต้จำนวน EP ก่อนบันทึกว่า EP เริ่มต้นและจำนวนที่เลือกล็อกเมื่อสร้างโปรเจกต์ การบันทึกการตั้งค่าอื่นต้องรักษาค่าที่ล็อกไว้ รวมถึงกรณีไคลเอนต์เดิมไม่ได้ส่งจำนวน EP มา การเว้นจำนวนว่างยังให้ AI เสนอโครงตอนได้
 
 ## การลบโปรเจกต์จากคลัง
@@ -366,7 +370,9 @@
 
 **เกณฑ์ตรวจรับ** เปิดพรอมป์ที่บันทึกไว้ซึ่งมีทั้งภาพฉากและภาพตัวละคร แล้วเทียบหมายเลขและหน้าที่ของทุกภาพกับข้อความพรอมป์ สลับค่ายและตรวจว่ารายการเปลี่ยนตาม ทดลองกรณีไม่ใช้ภาพ ขาดภาพเปิด และฉบับเก่าที่ไม่มีข้อมูล จากนั้นแก้ข้อความในโหมดเต็มจอ ย่อกลับ และตรวจว่าร่างเดิมยังอยู่ทั้งบนเดสก์ท็อปและมือถือ
 
-### คำแนะนำให้แนบภาพจากช็อตก่อนหน้า (เสนอสำหรับพัฒนา)
+### คำแนะนำให้แนบภาพจากช็อตก่อนหน้า
+
+ลำดับงาน: ผู้วางช็อตระบุจังหวะและรายละเอียดที่ต้องรับต่อ → ตรวจต้นทางตามลำดับช็อตปัจจุบัน → แสดงแถวพับได้ในแผงภาพ → ผู้ใช้เลือกไฟล์เอง → สร้างพรอมป์ใหม่โดยนับภาพที่เลือกจริง แถวคำแนะนำอยู่ในหน้าเอกสารตามปกติ ไม่มีหน้าต่างอัตโนมัติหรือแถบลอยทับพื้นที่เขียน
 
 - ก่อนเขียนพรอมป์ เทียบสถานะท้ายช็อตต้นทางกับสิ่งที่ต้องเห็นในช็อตปัจจุบัน รวมถึงกรณีที่เหตุการณ์ต่อกันข้ามซีน ขอภาพเฉพาะเมื่อรายละเอียดที่เกิดขึ้นระหว่างถ่ายมีผลต่อการอ่านเหตุการณ์ และบทหรือภาพอ้างอิงที่เลือกไว้ยังระบุรายละเอียดนั้นได้ไม่พอ การใช้ตัวละครหรือสถานที่เดิมเพียงอย่างเดียวไม่ถือเป็นเหตุให้ขอภาพ
 - เมื่อจำเป็น แสดงคำแนะนำสั้น ๆ ในส่วน **ภาพที่ต้องแนบ** ทั้งหน้าปกติและหน้าขยาย ระบุซีนและช็อตต้นทาง จังหวะที่ควรจับภาพ และรายละเอียดที่ช็อตใหม่ต้องรับต่อ เช่น “ซีน 2 · ช็อต 3 — เลือกเฟรมหลังเปิดกล่องที่เห็นตำแหน่งของข้างใน เพื่อให้ภาพใกล้ในช็อตนี้วางของได้ตรงกัน” เลือกจังหวะที่เห็นรายละเอียดชัดที่สุด ไม่จำเป็นต้องเป็นเฟรมสุดท้าย
@@ -565,6 +571,10 @@ Each shot's narrative details start collapsed and expand independently. Editing,
 
 Keep the shot action summary visible above the disclosure. When collapsed, place the disclosure, prompt and arrangement controls on one row where space permits; wrap on narrow screens.
 
+Each visible shot card groups attachment names by role as compact wrapping text. Show each role once, list names separated by commas, and retain their attachment order within the group. Allow copying the saved video prompt for the project's destination directly from the card. Surface missing or outdated prompts beside the action and keep the prompt editor accessible.
+
 ### Long episode scene proposals
 
 Measure the saved episode before quoting. Use one call for short episodes and divide longer episodes into ordered sections, preferring paragraph boundaries. Carry canon, cast and the previous section's ending into each section. Keep paragraph references in episode coordinates. Show completed sections, total and percentage while the existing proposal dialog is processing. Publish one reviewable proposal only after all sections succeed and the source is still current. One writing operation covers all sections.
+เมื่อแก้ข้อความช็อต ให้คงรายชื่อนักแสดงเดิมไว้หากผู้ใช้ไม่ได้แก้รายชื่อ สำหรับช็อตเก่าที่บันทึกรายชื่อว่างจากซีนที่ไม่มีตัวเลือก ให้กู้ตัวละครจากชื่อในภาพเปิดเพื่อจัดภาพอ้างอิงทั้งพรอมป์เดี่ยวและพรอมป์รวม ซีนที่กำหนดว่าไม่มีตัวละครยังคงเคารพการตั้งค่านั้น
+

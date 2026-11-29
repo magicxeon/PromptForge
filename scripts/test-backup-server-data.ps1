@@ -6,14 +6,14 @@ $backup = Join-Path $testRoot 'backups'
 $date = '2099-12-31'
 
 try {
-  $startDev = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'start-dev.bat') -Raw
+  $launcher = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'start-web-next.bat') -Raw
+  if ($launcher.Contains('--restart-api')) { throw 'The frontend BAT must only manage port 6502.' }
+  $startDev = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'start-web-next.mjs') -Raw
   $backupIndex = $startDev.IndexOf('backup-server-data.ps1')
-  $stopIndex = $startDev.IndexOf('start-dev.mjs --stop-existing')
-  $buildIndex = $startDev.IndexOf('npm run build:web')
-  $startIndex = $startDev.LastIndexOf('node scripts\start-dev.mjs')
-  if ($backupIndex -lt 0 -or $backupIndex -le $stopIndex -or
-    $backupIndex -gt $buildIndex -or $backupIndex -gt $startIndex) {
-    throw 'start-dev.bat must run backup after stop and before build/start.'
+  $stopIndex = $startDev.IndexOf('await clearPreviousListener(apiPort)')
+  $startIndex = $startDev.IndexOf('await ensureBackend()')
+  if ($stopIndex -lt 0 -or $backupIndex -le $stopIndex -or $startIndex -le $backupIndex) {
+    throw 'Web Next must back up server data between stopping and starting the API.'
   }
 
   New-Item -ItemType Directory -Path (Join-Path $source 'generation') -Force | Out-Null

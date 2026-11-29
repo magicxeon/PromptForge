@@ -90,6 +90,73 @@
       ],
       "handoff": "Root owns listed files; reviewers read-only/no children. User requested UTH spelling accepted as alias; canonical AUTH name documented. Explicit setup provisions synthetic fixture only; User explicitly requested UTH_DEV_BYPASS_ROLE=admin: Root may add only that non-secret assignment to the existing local .env; preserve every other field and never output credentials. Do not restart user services. No Git, paid/provider/network calls, live data or production session changes. Admin capability metadata must match bounded local admission. Native Security/QA may apply charters sequentially with author independence disclosed; UX before UI freeze and actual responsive verification. Generate existing React static build so localhost:6500 serves updated ActorProvider; no new source ownership. Default npm build cannot write protected node_modules/.tmp incremental cache; use already passed nonincremental TypeScript and direct Vite configLoader runner build, leaving cache untouched. Completed: Root+native independent13/13 andactualApp/Vite1/1, nativeprobes6/6; React18/18,TypeScriptPASS,nativeUX390/768/1440PASS. Explicitread/writeallowlists +canonicalfullroster startup/request checks satisfyreviewfixes. AddedrequestedUTHrole.env keyonly+preparedadminfixture; effectiveconfigadminqualified. Staticfrontendrebuilt withoutdeleting oldfiles aftercache/output EPERM workaround; noGit/userworkerrestarts/livepaidcalls. New testfile Authentication owner, no filesmove; architecturemap/config/docsupdated. Runninguserprocessmustrestartfornewrole. BroaderT19B/productionMFA unchanged."
     }
+    ,{
+      "id": "AUTH-HOME-01",
+      "title": "Pair a home phone to the local admin fixture",
+      "complexity": "complex",
+      "reason": "Device authentication on a LAN listener",
+      "owner": "backend-platform-architect",
+      "ownerAgentId": "/root",
+      "capabilities": [
+        "identity",
+        "web-next"
+      ],
+      "risks": [
+        "security"
+      ],
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "scripts/web-next-home.mjs",
+        "scripts/start-web-next.mjs",
+        "scripts/stop-web-next-port.ps1",
+        "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md",
+        "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass-task-plan.json",
+        "requirements/099-technical-dept/000-master.md"
+      ],
+      "status": "complete",
+      "acceptance": [
+        "Success: Paired client can open Web Next and issue same-origin requests.",
+        "Negative: Missing or unrelated credentials and foreign origins are rejected.",
+        "Recovery: Runtime checks require the development admin fixture before binding the home address."
+      ],
+      "reviewers": [
+        "security-reviewer",
+        "qa-release-engineer"
+      ],
+      "evidence": [
+        {
+          "check": "Success: Paired client can open Web Next and issue same-origin requests.",
+          "result": "passed",
+          "reference": "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md"
+        },
+        {
+          "check": "Negative: Missing or unrelated credentials and foreign origins are rejected.",
+          "result": "passed",
+          "reference": "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md"
+        },
+        {
+          "check": "Recovery: Runtime checks require the development admin fixture before binding the home address.",
+          "result": "passed",
+          "reference": "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md"
+        }
+      ],
+      "reviews": [
+        {
+          "role": "security-reviewer",
+          "agentId": "/root/lan_review",
+          "result": "passed",
+          "reference": "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md"
+        },
+        {
+          "role": "qa-release-engineer",
+          "agentId": "/root/lan_review",
+          "result": "passed",
+          "reference": "requirements/019-implementation-commercial-feature-plan/authentication/016-local-admin-bypass.md"
+        }
+      ],
+      "handoff": "Independent transport checks passed. Physical phone enrollment remains user-side."
+    }
   ],
   "parallelBatches": []
 }

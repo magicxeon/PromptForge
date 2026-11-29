@@ -6,7 +6,7 @@ Owner: repository maintenance. Status: implemented; index/file-preservation guar
 
 Status: implemented and verified 2026-09-07.
 
-1. Every invocation of `scripts/start-dev.bat` must stop the previous development
+1. Every invocation of `scripts/start-web-next.bat` must stop the previous development
    process, then back up the complete local `server/data` directory before
    rebuilding or starting the development stack. Stopping first prevents writes
    during compression.
@@ -25,7 +25,7 @@ Status: implemented and verified 2026-09-07.
 
 Acceptance: an isolated run creates a readable ZIP containing nested runtime
 files; a second same-date run replaces the archive; failure returns non-zero;
-`start-dev.bat` invokes backup after stop and before build/start commands.
+`start-web-next.bat` invokes backup after stop and before build/start commands.
 
 Evidence: `node scripts/test-studio-video-hardening.mjs backup` passed creation,
 archive-root, same-date replacement, invalid nested-destination and batch-order

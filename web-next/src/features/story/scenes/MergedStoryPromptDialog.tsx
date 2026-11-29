@@ -16,6 +16,7 @@ import {buildMergedStoryPrompt, saveMergedStoryPrompt} from "../../../../../web/
 import {approveCinematicStoryboardSource, getCinematicProject} from "../../../../../web/src/features/cinematic/api/cinematicApi";
 import {CinematicWritingCancelled} from "../../../../../web/src/features/cinematic/api/cinematicWritingBilling";
 import {OpeningFramePicker} from "./OpeningFramePicker";
+import {PreviousFrameAdvice,previousFrameSuggestions} from "./PreviousFrameAdvice";
 import {SeedancePacingNote} from "./SeedancePacingNote";
 import {StoryPromptReviewDialog,useStoryPromptReview} from "./StoryPromptReview";
 import "./promptTranslations";
@@ -166,9 +167,11 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
     setDiscardAction(null);
     blocker.reset?.();
   }
-  const referenceList = !!packet?.references.length && <ol className="story-prompt-references">{packet.references.map(ref =>
+  const suggestions=previousFrameSuggestions(project,scene,selected);
+  const referenceList = (!!packet?.references.length || suggestions.length>0) && <>{!!packet?.references.length && <ol className="story-prompt-references">{packet.references.map(ref =>
     <li key={ref.number} value={ref.number}><PromptReferenceImage src={ref.imageUrl} name={ref.name} report={referenceImages.report}/>{t(ref.role)} · {ref.name}</li>
-  )}</ol>;
+  )}</ol>}<PreviousFrameAdvice project={project} scene={scene} suggestions={suggestions} run={run}
+    disabled={busy || dirty || changedElsewhere} onSaved={()=>{setBuilt(undefined);setCopyState(undefined);}}/></>;
   function promptEditor(id:string) {
     return <textarea id={id} rows={10} value={text} readOnly={busy || !!outdated.length || missing || changedElsewhere}
       aria-invalid={excess > 0 || undefined} aria-describedby={excess ? id+"-limit" : undefined}

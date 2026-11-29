@@ -1,4 +1,12 @@
 {
+  "cardRole":{"location":"Location","character":"Characters"},
+  "cardUnsaved":"No saved {{format}} prompt yet.",
+  "continuity":"Previous shot frame",
+  "frameAdvice":"Suggested continuity frame",
+  "attachContinuity":"Attach a frame (optional)",
+  "replaceContinuity":"Replace frame",
+  "removeContinuity":"Remove frame",
+  "frameFileError":"Could not attach the frame. Check the image and try again.",
   "missingCharacters":"Add reference images in Characters before using this prompt · {{names}}",
   "liveActionFrameHint": "Choose a photorealistic live-action still. If the source is illustrated, create a live-action version before selecting it here.",
   "refinement":{"writing":"Writing the prompt…","refining":"Reviewing and refining the prompt…","recovery":"Review incomplete. Your first draft is ready.","useDraft":"Use first draft","retry":"Retry review","invalidFallback":"The proposed edits could not be applied. Your first draft is ready to edit, copy, or save."},

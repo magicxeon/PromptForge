@@ -11,6 +11,8 @@ project must end with one frontend runtime.
 
 ## 2. Test Pyramid
 
+The retired Windows wrappers for numbered legacy Community and UI Adjustment milestones and the legacy creator-profile check have been removed. Their individual test files remain available through the root Node test runner. Use `scripts/start-web-next.bat` for the Web Next development workspace.
+
 ### Existing server regression
 
 Continue current Node tests for:

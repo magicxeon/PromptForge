@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import {previousStoryShot,continuityFrameDetail} from './StoryContinuityFrame.js';
 import {resolveWritingPreferences, validateWritingSettings, validateStoryDirection, directionSetup, chapterTargetSeconds, withStorySkillOverride } from '../../config/storyWritingSettings.js';
 import { cinematicStoryboardPromptComposer } from './CinematicStoryboardPromptComposer.js';
 import { createManualStoryboardScene, normalizeManualStoryboard } from './CinematicManualStoryboard.js';
@@ -1402,6 +1403,8 @@ export class CinematicApplicationService {
   }
 
   async updateShotDocument(projectId, sceneId, shotId, input, actorContext) {
+    const frame = input?.continuityFrame;
+    const approved = frame?.referenceAssetId ? await this.storyboardAssetService.approveSceneUpload(frame.referenceAssetId,actorContext) : null;
     return this.seriesService.mutateWithCharacterProjection(projectId, actorContext, (project, storyProject) => {
       assertExpectedVersion(project, input?.expectedVersion);
       assertEditable(project);
@@ -1410,6 +1413,18 @@ export class CinematicApplicationService {
         throw new CinematicError('cinematic_shot_not_found', 'Shot not found.', 404);
       }
       const previousDocument = String(located.shot.shotDocument || '');
+      if (Object.hasOwn(input, 'continuityFrame')) {
+        assertExpectedVersion(located.shot,input.expectedShotVersion);
+        const prior = previousStoryShot(project,located.scene,located.shot);
+        if (frame !== null && (!approved || !continuityFrameDetail(located.shot) || !prior || prior.shot.id !== frame.sourceShotId)) {
+          throw new CinematicError('cinematic_previous_frame_stale','Review the previous shot before attaching the frame.',409);
+        }
+        located.shot.storyContinuityFrame = approved ? {...approved,sourceShotId:prior.shot.id} : null;
+        located.shot.version += 1;
+        located.shot.updatedAt = new Date().toISOString();
+        project.version += 1;
+        return {project:{...project,writingSettings:storyProject.writingSettings}, ...located};
+      }
       if (Object.hasOwn(input, 'storyOutfitIds')) {
         assertExpectedVersion(located.shot, input.expectedShotVersion);
         updateStoryOutfitSelection(project, located.shot, input.storyOutfitIds);
@@ -2422,7 +2437,7 @@ export class CinematicApplicationService {
   async approveSceneEnvironment(projectId, sceneId, input, actorContext) {
     const current = await this.getProject(projectId, actorContext);
     const scene = current.scenes.find(item => item.id === sceneId);
-    const selectors = [input.jobId, input.referenceAssetId, input.reuseSceneId, input.selectedAssetId, input.editAssetId];
+    const selectors = [input.jobId, input.referenceAssetId, input.reuseSceneId, input.selectedAssetId, input.editAssetId, input.removeAssetId];
     if (selectors.filter(id => id !== undefined).length !== 1 ||
         (input.reuseAssetId !== undefined && input.reuseSceneId === undefined)) {
       throw new CinematicError('cinematic_scene_source_unavailable', 'Select one scene image.', 400);
@@ -2435,10 +2450,10 @@ export class CinematicApplicationService {
       assertExpectedVersion(current,input.expectedVersion);
       assertEditable(current);
       if (!scene) throw new CinematicError('cinematic_scene_not_found', 'Scene not found.', 404);
-      const local = input.selectedAssetId !== undefined || input.editAssetId !== undefined;
+      const local = input.selectedAssetId !== undefined || input.editAssetId !== undefined || input.removeAssetId !== undefined;
       let source;
       if (local) {
-        source = sceneEnvironmentSources(scene).find(item => item.assetId === (input.selectedAssetId ?? input.editAssetId));
+        source = sceneEnvironmentSources(scene).find(item => item.assetId === (input.selectedAssetId ?? input.editAssetId ?? input.removeAssetId));
       } else if (input.referenceAssetId !== undefined) {
         source = await this.storyboardAssetService.approveSceneUpload(input.referenceAssetId, actorContext);
       } else {
@@ -2455,7 +2470,14 @@ export class CinematicApplicationService {
         if (!target) throw new CinematicError('cinematic_scene_not_found','Scene not found.',404);
         if (input.selectedAssetId === target.approvedEnvironmentSource?.assetId && input.selectedAssetId !== undefined &&
             input.location === undefined && input.description === undefined) return project;
-        storeSceneEnvironmentSource(target, source, input, input.editAssetId === undefined);
+        if (input.removeAssetId !== undefined) {
+          target.environmentSources = sceneEnvironmentSources(target).filter(item => item.assetId !== input.removeAssetId);
+          if (target.approvedEnvironmentSource?.assetId === input.removeAssetId) {
+            target.approvedEnvironmentSource = target.environmentSources[0] ?? null;
+          }
+        } else {
+          storeSceneEnvironmentSource(target, source, input, input.editAssetId === undefined);
+        }
         if (!local && input.preserveReferenceSetting !== true) {
           target.environmentReferenceEnabled=true;
         }
