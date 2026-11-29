@@ -7,13 +7,15 @@ import {useImageWorkspace} from "../playground/hooks/useImageWorkspace";
 import {PromptEditor} from "../playground/components/PromptEditor";
 import {ReferenceEditor} from "../playground/components/ReferenceEditor";
 import {referenceUrl} from "../playground/state/imageDraft";
+import {EpisodeCoverPreview} from "./EpisodeCoverPreview";
 
-export function StoryLooksheetDialog({name,title,session,reference,subtitle,close,save,saveError,sceneTools,outfitMode,skills=[]}:{
+export function StoryLooksheetDialog({name,title,session,reference,subtitle,close,save,saveError,sceneTools,outfitMode,coverLabel,skills=[]}:{
+  coverLabel?:string;
   outfitMode?:boolean;
   skills?:{id:string;name:string;instruction:string;selected:boolean}[];
   name:string; title:string; session:NonNullable<Parameters<typeof useImageWorkspace>[0]>;
   reference?:{imageUrl:string}; subtitle?:string;
-  close:()=>void; save:(image:string)=>Promise<boolean>; saveError?:string;
+  close:()=>void; save:(image:string,jobId?:string,prompt?:string)=>Promise<boolean>; saveError?:string;
   sceneTools?:{useImageLabel:string; suggest:(prompt:string)=>Promise<string|undefined>; refreshRequired:boolean; reviewLatest:()=>void};
 }) {
   const {t,i18n}=useTranslation("story");
@@ -50,8 +52,8 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
     setSaving(true);
     setLocalError("");
     try {
-      if (await save(image)) {
-        if (sceneTools) workspace.clearCompletedIntent();
+      if (await save(image,child?.jobId || workspace.intent?.jobId || undefined,draft.prompt)) {
+        if (sceneTools || coverLabel) workspace.clearCompletedIntent();
         close();
       }
     } catch (cause) {setLocalError((cause as Error).message);}
@@ -111,10 +113,10 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
             }}>{t("stage.addSettingSuggestion")}</button>
             <button type="button" onClick={()=>setSuggestion("")}>{labels("close")}</button>
           </div>}
-          <ReferenceEditor references={draft.references} max={currentModel?.capabilities.maxReferenceImages || 0}
+          {coverLabel ? <ol>{draft.references.map(ref=><li key={ref.id}>{ref.name}</li>)}</ol> : <ReferenceEditor references={draft.references} max={currentModel?.capabilities.maxReferenceImages || 0}
             supported={currentModel?.capabilities.imageReferences || false}
             upload={(file,role)=>void workspace.upload(file,role)} inspect={item=>setZoom(referenceUrl(item))}
-            remove={id=>setDraft(value=>({...value,references:value.references.filter(item=>item.id!==id)}))}/>
+            remove={id=>setDraft(value=>({...value,references:value.references.filter(item=>item.id!==id)}))}/>}
           {workspace.creditsEnabled && <p role="status">
             {workspace.quoteCurrent ? labels("estimate",{count:workspace.estimate.data?.estimate.estimatedCredits || 0}) : labels("estimating")}
             {workspace.quoteCurrent && !workspace.estimate.data?.account.canAfford && <> · {labels("insufficient")}</>}
@@ -146,8 +148,9 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
             </button>}
           </figure>
           {image && <figure><figcaption>{t("storyCast.newImage")}</figcaption>
-            <button className="story-full-preview" aria-label={labels("expand")} onClick={()=>setZoom(image)}>
-              <MediaImage src={image} alt={name}/></button>
+            {coverLabel ? <EpisodeCoverPreview image={image} title={name}/> :
+              <button className="story-full-preview" aria-label={labels("expand")} onClick={()=>setZoom(image)}>
+                <MediaImage src={image} alt={name}/></button>}
             {sceneTools && needsReview && <div className="story-note" role="status">
               <p>{t("stage.reviewChangedSetting")}</p>
               <button disabled={locked} onClick={()=>{
@@ -155,9 +158,9 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
                 sceneTools.reviewLatest();
               }}>{t("stage.keepResultAfterReview")}</button>
             </div>}
-            {!sceneTools && <small>{t(outfitMode?"storyCast.outfitLibrary.imageImpact":"storyCast.imageImpact")}</small>}
+            {!sceneTools && !coverLabel && <small>{t(outfitMode?"storyCast.outfitLibrary.imageImpact":"storyCast.imageImpact")}</small>}
             <button className="primary" disabled={locked || needsReview} onClick={()=>void apply()}>
-              {saving && <ProcessingSpinner/>}{sceneTools?.useImageLabel ?? t(outfitMode?"storyCast.outfitLibrary.useImage":"storyCast.useImage")}
+              {saving && <ProcessingSpinner/>}{coverLabel ?? sceneTools?.useImageLabel ?? t(outfitMode?"storyCast.outfitLibrary.useImage":"storyCast.useImage")}
             </button>
           </figure>}
         </div>

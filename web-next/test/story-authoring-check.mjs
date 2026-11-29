@@ -90,7 +90,7 @@ const permitted = ["listProjects","createProject","deleteProductionProject","get
   "proposeFullStory","updateWritingSettings","updateSeriesChapter","saveFullStoryRevision","confirmFullStoryRevision","createManualScene","updateSceneOutline","createManualShot","updateShotDocument",
   "applySceneProposal","discardSceneProposal","applyShotProposal","discardShotProposal","upsertSharedCharacterDossier",
   "prepareShotWriter","storyPromptStatus","setChapterCharacters","getSceneEnvironmentContext","saveSceneEnvironment","approveSceneEnvironment","approveStoryboardSource"];
-const facade = Object.fromEntries(permitted.map(key=>[key,service[key].bind(service)]));
+const facade = Object.fromEntries([...permitted,"episodePublication","saveEpisodePublication"].map(key=>[key,service[key].bind(service)]));
 facade.quoteWriting = async (_project,{operation})=>({id:null,operation,credits:0,expiresAt:null,billingStatus:"free"});
 facade.executeWriting = async (id,{operation,sceneId,input},owner)=>{
   if (operation==="scenes") return service.proposeScenes(id,input,owner);
@@ -177,6 +177,28 @@ browserChecks: try {
   page.setDefaultTimeout(10000);
   page.on("pageerror",e=>failures.push(e.message));
   const button=name=>page.getByRole("button",{name,exact:true});
+  if (process.argv.includes("--episode-publication")) {
+    const project=await service.createProject({projectName:"Letters",platform:"tiktok",durationSeconds:30,
+      storyBrief:"A letter arrives.",genre:"drama",audienceFeeling:"moved",pacing:"balanced",endingIntent:"resolved",mode:"simple"},actor);
+    await service.updateSeriesChapter(project.id,{expectedProjectVersion:project.version,title:"Letters",story:"The letter arrives at dawn."},actor);
+    await page.goto(origin+`/story/${project.id}?step=episode`);
+    await page.locator(".story-publication-entry button").click();
+    const modal=page.getByRole("dialog");
+    await modal.getByText("Saved cover",{exact:true}).waitFor();
+    for(const width of [390,820,1440]){
+      await page.setViewportSize({width,height:900});
+      assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+    }
+    await modal.getByRole("button",{name:"TikTok",exact:true}).click();
+    await modal.getByRole("textbox").fill("Who left the letter?");
+    const saved=page.waitForResponse(r=>r.request().method()==="PATCH" && r.url().includes("/episode-publication"));
+    await modal.locator("button.primary").click();
+    assert.ok((await saved).ok());
+    assert.equal((await service.episodePublication(project.id,actor)).publication.copy.tiktok.text,"Who left the letter?");
+    assert.deepEqual(failures,[]);
+    console.log("Episode publication dialog and saved caption passed.");
+    break browserChecks;
+  }
   if (process.argv.includes("--production-plan")) {
     const project=await service.createProject({projectName:"Harbour arrival",platform:"tiktok",durationSeconds:30,
       storyBrief:"A traveller arrives by ferry.",genre:"drama",audienceFeeling:"moved",pacing:"balanced",endingIntent:"resolved",mode:"simple"},actor);
@@ -848,7 +870,14 @@ browserChecks: try {
       expectedVersion:mergeProject.version, expectedShotVersion:target.version, title:names[index],
       durationMs:[3000,4000,3000][index],shotDocument:["The rider opens the door.", "The host answers quietly.", "Cut to the empty road."][index]
     },actor);
-    mergeProject = result.project;
+    const {storyPacket} = await service.prepareShotWriter(projectId, mergeScene.id, target.id, actor,
+      {storyPrompt:true, template:"seedance"});
+    const saved = await service.updateShotDocument(projectId, mergeScene.id, target.id, {
+      expectedVersion:result.project.version, expectedShotVersion:result.shot.version,
+      promptOnly:true, storyTemplate:"seedance",
+      storyPrompt:{text:storyPacket.text,sourceFingerprint:storyPacket.sourceFingerprint}
+    },actor);
+    mergeProject = saved.project;
   }
   await page.goto(sceneUrl);
   const combine = button("Combine shots into one prompt");
@@ -907,7 +936,8 @@ browserChecks: try {
   const framed = (await persisted()).scenes[2].shots;
   assert.ok(framed[0].approvedStoryboardSource);
   assert.ok(!framed[2].approvedStoryboardSource);
-  assert.ok(await merged.getByRole("button",{name:"Build merged prompt"}).isEnabled());
+  assert.equal(await merged.locator(".story-merge-missing li").count(),2);
+  assert.ok(await merged.getByRole("button",{name:"Build merged prompt"}).isDisabled());
   await merged.getByRole("button",{name:"Seedance"}).click();
   // Hold one offline request to observe duplicate prevention, then inject a recoverable network error.
   let releaseFirstBuild;

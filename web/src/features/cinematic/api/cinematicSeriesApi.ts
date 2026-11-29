@@ -219,9 +219,9 @@ export function buildCinematicStoryPrompt(projectId: string, sceneId: string, sh
       {method:'POST', body, schema:cinematicShotWriterPreparationSchema}));
 }
 
-export function buildMergedStoryPrompt(projectId:string,sceneId:string,shotIds:string[],expectedVersion:number,template:'flow'|'seedance',language?:'th'|'en',refineDraft?:string,skillIdsOverride?:string[]) {
+export function buildMergedStoryPrompt(projectId:string,sceneId:string,shotIds:string[],expectedVersion:number,template:'flow'|'seedance',language?:'th'|'en',refineDraft?:string,skillIdsOverride?:string[],revisionInstruction?:string) {
   const input = {purpose:'merge_shot_prompt', template, shotIds, expectedVersion, targetShotId:shotIds[0], language,
-    ...(skillIdsOverride && {skillIdsOverride}), ...(refineDraft !== undefined && {refineDraft})};
+    ...(skillIdsOverride && {skillIdsOverride}), ...(refineDraft !== undefined && {refineDraft}), ...(revisionInstruction && {revisionInstruction})};
   return withCinematicWritingQuote({projectId, sceneId, operation:'shots', input, resultSchema:mergedStoryWritingResultSchema},
     body => apiRequest(`/api/cinematic/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/shot-proposals`,
       {method:'POST', body, schema:mergedStoryWritingResultSchema}));

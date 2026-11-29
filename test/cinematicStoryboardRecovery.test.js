@@ -75,6 +75,11 @@ test('existing History remains authoritative over recovery', async t => {
   assert.equal(await results.findStoryboardSourceForOwner('job_a', actor), null);
   history.username = actor.username;
   assert.deepEqual(await results.findStoryboardSourceForOwner('job_a', actor), history);
+  for (const key of ['ownerUserId', 'owner_user_id']) {
+    history[key] = 'different-user';
+    assert.equal(await results.findStoryboardSourceForOwner('job_a', actor), null);
+    delete history[key];
+  }
 });
 
 test('recovered approval still rejects deleted files and unsafe output paths', async t => {

@@ -29,6 +29,18 @@ function selectShots(scene, ids) {
   return shots.sort((a,b) => a.orderKey - b.orderKey);
 }
 
+export function savedMergeSources(scene, ids, template) {
+  if (!['seedance','flow'].includes(template)) invalid('cinematic_story_template_invalid', 'Choose a video prompt template.');
+  const shots = selectShots(scene, ids);
+  const missingShotIds = shots.filter(shot => !shot.storyPromptVariants?.[template]?.text?.trim()).map(shot => shot.id);
+  if (missingShotIds.length) {
+    throw Object.assign(new Error('Save a prompt for this destination on each selected shot before merging.'), {
+      code:'cinematic_merged_prompt_source_missing', statusCode:409, details:{missingShotIds}
+    });
+  }
+  return shots.map((shot,index) => ({id:shot.id, shotNumber:index + 1, text:shot.storyPromptVariants[template].text}));
+}
+
 function prepareShot(project, scene, shot, first, shotOnly, selectedIds) {
   const document = compileCinematicShotDocument({...shot, manualStoryboard:false}, scene, project.castAssignments);
   const cues = document?.dialogue.cues ?? shot.dialogueCues ?? [];
@@ -137,7 +149,7 @@ export function compileMergedStoryPrompt(project, scene, shotIds, template) {
     const scoped = body => body && `${interval} — ${body}`;
     const {missingCharacters, ...fingerprintedPart} = part;
     const sourceFingerprint = hash(['merged-story-v1', template, spokenLanguage, skillInstructions, direction, aspect,
-      setting, scene.lighting, scene.artDirection, shot.artDirection, ...(scene.blockingMap ? [scene.blockingMap] : []), ...(seedance ? [scene.entryState,scene.objective,scene.exitState,scene.synopsis] : []), ...(scene.audioIntent ? [scene.audioIntent] : []), shot.shotDocument, {...fingerprintedPart,
+      setting, scene.lighting, scene.artDirection, shot.artDirection, ...(scene.blockingMap ? [scene.blockingMap] : []), ...(seedance ? [scene.entryState,scene.objective,scene.exitState,scene.synopsis] : []), ...(scene.audioIntent ? [scene.audioIntent] : []), ...(shot.storyPromptVariants?.[template]?.text ? [shot.storyPromptVariants[template].text] : []), shot.shotDocument, {...fingerprintedPart,
         ...(missingCharacters.length ? {missingCharacters} : {}),
         references:part.references.map(r => [r.role, r.assetId, r.name, ...(r.description ? [r.description] : [])])}]);
     shots.push({id:shot.id, title:shot.title, startMs, endMs, version:shot.version || 1, sourceFingerprint});

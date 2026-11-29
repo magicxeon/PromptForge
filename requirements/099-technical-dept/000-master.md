@@ -24,7 +24,9 @@ Scene staging keeps location-labelled alternatives on the scene and resolves its
 
 The Story direction catalog also owns the spoken-language selector. Explicit prompt builds use the existing Cinematic shots writing operation and the selected project writer. [Story prompt language](../../server/domain/cinematic/StoryPromptLanguage.js) separates dialogue from English directions and reassembles the template. Opening an existing draft uses read-only writer preparation.
 
-[Merged video prompts](../../server/domain/cinematic/CinematicMergedStoryPrompt.js) combine selected shots of one scene on a millisecond timeline. The existing shots writing operation builds and translates one packet. The existing scene PATCH saves the reviewed text and its ordered source snapshots under `scene.mergedPrompts` in the Cinematic project repository. The project read identifies changed or removed source shots.
+[Merged video prompts](../../server/domain/cinematic/CinematicMergedStoryPrompt.js) combine saved prompts for the selected destination on one scene timeline. The shots writing operation also handles time-scoped revisions. The existing scene PATCH saves the reviewed text and ordered source snapshots under `scene.mergedPrompts`. The project read identifies changed or removed source shots.
+
+Episode covers and Facebook Reels/TikTok captions belong to the selected Cinematic episode. Story & Shots reads and saves its publication settings through `GET/PATCH /api/cinematic/projects/:projectId/episode-publication`. Image creation uses the existing Generation workflow.
 
 Story & Shots stores visual style in project direction and accepted art direction on the shot. The scene mutation owns moving and reordering shots. Saved single-shot variants include the ordered asset identifiers and roles produced by the prompt compiler. The prompt viewer resolves available thumbnails from actor-scoped preparation. The web-next staging configuration owns the Seedance shot-density guidance.
 

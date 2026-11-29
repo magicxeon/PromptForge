@@ -26,17 +26,17 @@ import "./storyPrompt.css";
 
 type Format = "still" | "flow" | "seedance" | "legacy";
 
-export function ShotPromptDialog({project, scene, shot, skills, run, error, close}: {
+export function ShotPromptDialog({project, scene, shot, skills, run, error, close, initialFormat}: {
   project: CinematicProject; scene: CinematicScene; shot: CinematicShot; skills: string[];
-  run: RunWriting; error: string; close: () => void;
+  run: RunWriting; error: string; close: () => void; initialFormat?: "flow" | "seedance";
 }) {
   const {t,i18n} = useTranslation("story");
   const takeSkills = useTakeStoryRunSkills("shots");
   const {t: label} = useTranslation("storyPrompt");
   const navigate = useNavigate();
   const {identityScope} = useActor();
-  const [format, setFormat] = useState<Format>(shot.videoPromptOverride && !shot.storyPromptVariants ? "legacy" :
-    project.writingSettings?.direction?.destination === "flow" ? "flow" : "seedance");
+  const [format, setFormat] = useState<Format>(initialFormat ?? (shot.videoPromptOverride && !shot.storyPromptVariants ? "legacy" :
+    project.writingSettings?.direction?.destination === "flow" ? "flow" : "seedance"));
   const saved = format === "legacy" ? shot.videoPromptOverride : shot.storyPromptVariants?.[format];
   const savedText = format === "still" ? saved?.text || "" : formatStoryPromptWholeSeconds(saved?.text || "");
   const [text, setText] = useState(savedText);

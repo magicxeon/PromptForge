@@ -1,27 +1,33 @@
 import {useRef, useState, type ReactNode} from "react";
 import {useTranslation} from "react-i18next";
-import {ChevronRight, Files, Trash2} from "lucide-react";
+import {Check, ChevronRight, Copy, Files, Trash2} from "lucide-react";
 import {Dialog} from "../../dub-sub/Dialog";
 import {removeMergedStoryPrompt} from "../../../../../web/src/features/cinematic/api/cinematicSeriesApi";
 import type {CinematicProject, CinematicScene, CinematicShot} from "../../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 import type {RunWriting} from "../data/useStoryWorkspace";
-import {MergedStoryPromptDialog} from "./MergedStoryPromptDialog";
+import {displayMergedPrompt, MergedStoryPromptDialog} from "./MergedStoryPromptDialog";
 import {SeedancePacingNote} from "./SeedancePacingNote";
+import {hasSavedShotPrompt, MissingShotPrompts} from "./MissingShotPrompts";
+import {ShotPromptDialog} from "./ShotPromptDialog";
 import "./promptTranslations";
 
 type Format = "flow" | "seedance";
 type Editor = {shotIds: string[]; template: Format};
 
-export function MergedStoryShots({project, scene, shots, run, error, defaultTemplate, shotActions, children}: {
-  project: CinematicProject; scene: CinematicScene; shots: CinematicShot[]; run: RunWriting;
+export function MergedStoryShots({project, scene, shots, skills, run, error, defaultTemplate, shotActions, children}: {
+  project: CinematicProject; scene: CinematicScene; shots: CinematicShot[]; skills:string[]; run: RunWriting;
   error: string; defaultTemplate: Format; shotActions: ReactNode; children: ReactNode;
 }) {
   const {t} = useTranslation("storyPrompt");
   const {t: story} = useTranslation("story");
   const [selection, setSelection] = useState<string[] | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [template,setTemplate]=useState(defaultTemplate);
+  const [repair,setRepair]=useState<{id:string;template:Format}>();
+  const repairShot=shots.find(shot=>shot.id===repair?.id);
   const [removal, setRemoval] = useState<(Editor & {version:number; title:string}) | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<{key:string; success:boolean} | null>(null);
   const startButton = useRef<HTMLButtonElement>(null);
   const selected = shots.filter(shot => selection?.includes(shot.id));
   const seconds = selected.reduce((total, shot) => total + shot.durationMs, 0) / 1000;
@@ -38,7 +44,9 @@ export function MergedStoryShots({project, scene, shots, run, error, defaultTemp
       <ul>{scene.mergedPrompts!.map(prompt => {
         const shotIds = prompt.shots.map(shot => shot.id);
         const title = prompt.shots.map(shot => shot.title).join(" · ");
-        return <li key={JSON.stringify([prompt.template, shotIds])}>
+        const key = JSON.stringify([scene.id, prompt.template, shotIds]);
+        const copied = copyFeedback?.key === key && copyFeedback.success;
+        return <li key={key}>
           <div className="story-merge-saved-actions">
             <button className="story-merge-saved-open" type="button" onClick={() => setEditor({shotIds, template:prompt.template})}>
               <span className="story-merge-saved-copy">
@@ -50,10 +58,22 @@ export function MergedStoryShots({project, scene, shots, run, error, defaultTemp
               </span>
               <ChevronRight size={18} aria-hidden/>
             </button>
+            <button type="button" disabled={!prompt.text.trim()} onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(displayMergedPrompt(prompt));
+                setCopyFeedback({key, success:true});
+              } catch {
+                setCopyFeedback({key, success:false});
+              }
+            }}>
+              {copied ? <Check size={16} aria-hidden/> : <Copy size={16} aria-hidden/>}
+              <span aria-live="polite">{t(copied ? "copied" : "copy")}</span>
+            </button>
             <button className="story-merge-saved-remove" type="button" aria-label={t("merge.remove")} title={t("merge.remove")} onClick={() => setRemoval({
               template:prompt.template, shotIds, version:project.version, title
             })}><Trash2 size={16} aria-hidden/></button>
           </div>
+          {copyFeedback?.key === key && !copyFeedback.success && <small className="story-merge-saved-warning" role="status">{t("copyFailed")}</small>}
           {!!prompt.outdatedShotIds?.length && <small className="story-merge-saved-warning">{t("merge.changed", {shots: prompt.shots.filter(shot => prompt.outdatedShotIds.includes(shot.id)).map(shot => shot.title).join(", ")})}</small>}
         </li>;
       })}</ul>
@@ -73,6 +93,10 @@ export function MergedStoryShots({project, scene, shots, run, error, defaultTemp
       {children}
     </> : <fieldset className="story-merge-selection">
       <legend>{t("merge.select")}</legend>
+      <div className="story-prompt-formats" role="group" aria-label={t("destination")}>
+        {(["flow","seedance"] as const).map(format=><button type="button" key={format} aria-pressed={format===template}
+          onClick={()=>setTemplate(format)}>{t(format)}</button>)}
+      </div>
       <ol className="story-merge-options">
         {shots.map((shot, index) => <li key={shot.id}>
           <label>
@@ -85,11 +109,12 @@ export function MergedStoryShots({project, scene, shots, run, error, defaultTemp
           </label>
         </li>)}
       </ol>
-      {defaultTemplate === "seedance" && <SeedancePacingNote count={selected.length} seconds={seconds}/>}
+      <MissingShotPrompts shots={selected} template={template} open={id=>setRepair({id,template})}/>
+      {template === "seedance" && <SeedancePacingNote count={selected.length} seconds={seconds}/>}
       <footer className="story-actions">
         <span role="status">{t("merge.selected", {count: selected.length, seconds})}</span>
-        <button className="primary" disabled={selected.length < 2} onClick={() => {
-          setEditor({shotIds: selected.map(shot => shot.id), template: defaultTemplate});
+        <button className="primary" disabled={selected.length < 2 || selected.some(shot=>!hasSavedShotPrompt(shot,template))} onClick={() => {
+          setEditor({shotIds: selected.map(shot => shot.id), template});
         }}>{t("merge.create")}</button>
         <button onClick={cancelSelection}>{story("cancel")}</button>
       </footer>
@@ -116,7 +141,10 @@ export function MergedStoryShots({project, scene, shots, run, error, defaultTemp
         </footer>
       </div>
     </Dialog>}
-    {editor && <MergedStoryPromptDialog project={project} scene={scene} shotIds={editor.shotIds} initialTemplate={editor.template}
+    {repair && repairShot && <ShotPromptDialog project={project} scene={scene} shot={repairShot} initialFormat={repair.template}
+      skills={skills} run={run} error={error} close={()=>setRepair(undefined)}/>}
+    {editor && !repairShot && <MergedStoryPromptDialog project={project} scene={scene} shotIds={editor.shotIds} initialTemplate={editor.template}
+      repair={(id,format)=>{setEditor({...editor,template:format});setRepair({id,template:format});}}
       run={run} error={error} close={() => {
         setEditor(null);
         if (selection !== null) cancelSelection();

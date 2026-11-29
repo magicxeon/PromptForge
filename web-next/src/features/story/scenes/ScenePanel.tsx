@@ -19,7 +19,8 @@ export function isSceneComplete(scene: CinematicScene) {
   return scene.completedExternally === true || (scene.shots.length > 0 && scene.shots.every(shot => shot.completed === true));
 }
 
-export function ScenePanel({project,scene,index,run,back,pending,requestShots,shotLimit,error,skills,stage,showStage,openScene,aspectRatio,mergeTemplate}:{
+export function ScenePanel({project,scene,index,episodeNumber,run,back,pending,requestShots,shotLimit,error,skills,stage,showStage,openScene,aspectRatio,mergeTemplate}:{
+  episodeNumber?:number;
   project:CinematicProject;scene:CinematicScene;index:number;run:RunWriting;back:()=>void;pending:boolean;
   requestShots:(id?:string,instruction?:string)=>Promise<boolean>;shotLimit?:number;error:string;
   skills: string[];
@@ -93,7 +94,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
     <header className="story-scene-header">
       <button className="story-scene-back" onClick={back}><ChevronLeft size={16} aria-hidden/>{t("stage.backToScenes")}</button>
       <div className="story-scene-heading" data-completed={isSceneComplete(scene)}>
-        <h2>{t("sceneTitle",{index,name:scene.title})}{isSceneComplete(scene) &&
+        <h2>{episodeNumber!==undefined && `EP${episodeNumber} · `}{t("sceneTitle",{index,name:scene.title})}{isSceneComplete(scene) &&
           <span className="story-completion-badge"><Check size={14} aria-hidden/>{t("completion.done")}</span>}</h2>
         {(!isSceneComplete(scene) || scene.completedExternally) && <label className="story-scene-complete">
           <input type="checkbox" checked={scene.completedExternally === true}
@@ -128,7 +129,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
       <span>{labels("arrange.moved", {shot:moved.name, scene:moved.destination.title})}</span>
       <button onClick={() => openScene(moved.destination.id)}>{labels("arrange.open")}</button>
     </div>}
-    <MergedStoryShots project={project} scene={scene} shots={shots} run={run} error={error} defaultTemplate={mergeTemplate ?? "seedance"}
+    <MergedStoryShots project={project} scene={scene} shots={shots} skills={skills} run={run} error={error} defaultTemplate={mergeTemplate ?? "seedance"}
       shotActions={needsProposal?<>{propose}{add}</>:<>{add}{propose}</>}>
     <ol className="story-shots">{shots.map((shot, shotIndex) => {
       const action = shot.visibleMoment || shot.subjectAction || shot.purpose;

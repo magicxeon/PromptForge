@@ -18,7 +18,11 @@ export class GenerationResultRepository {
   async findStoryboardSourceForOwner(id, actor) {
     if (!id || !actor?.userId || !actor?.username) return null;
     const history = await this.historyStore.getById(id);
-    if (history) return history.username === actor.username ? history : null;
+    if (history) {
+      const ownerId = history.ownerUserId || history.owner_user_id;
+      const owned = ownerId ? ownerId === actor.userId : history.username === actor.username;
+      return owned ? history : null;
+    }
     // Recovery is limited to server-recorded, completed Cinematic outputs.
     const stored = await this.groupRepository.findCompletedStoryboardChildForOwner(id, actor.userId);
     if (!stored || stored.group.actorUsername !== actor.username) return null;

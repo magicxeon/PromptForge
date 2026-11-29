@@ -1,4 +1,5 @@
 {
+  "openPublication": "Cover and captions",
   "wardrobePicker":{"scene":"Wardrobe in this scene","shot":"Wardrobe for this shot","inherit":"Use scene wardrobe · {{name}}","base":"Primary character reference","previous":"Use previous scene’s outfit · {{name}}","missing":"Add an image for {{name}} in Characters.","saving":"Saving wardrobe…"},
   "warningHeading": "Review notes",
   "scenePartsProgress": "Completed {{completed}} of {{total}} sections",

@@ -27,7 +27,9 @@
 .story-index small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .story-index button[aria-current],.story-actions button[aria-pressed=true] { background: #e9f3ed; border-color: #3e795e; }
 .story-reader,.story-script,.story-dialog fieldset { display: grid; gap: .8rem; }
-.story-chapter-outline {display:grid;gap:.8rem;margin-block:.8rem 1rem;padding-inline-start:1.5rem;}
+.story-chapter-outline {display:grid;gap:.8rem;margin-block:.8rem 1rem;padding-inline-start:0;list-style:none;}
+.story-publication-entry {display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:.75rem;}
+.story-publication-entry strong {overflow-wrap:anywhere;}
 .story-chapter-outline p {margin:.2rem 0 0;}
 .story-chapter-draft-action {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .8rem;}
 .story-chapter-draft-action p {margin:0;color:#475c50;}

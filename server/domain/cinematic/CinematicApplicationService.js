@@ -41,7 +41,8 @@ import {
 import { normalizeDialogueReview } from './CinematicDialogueTiming.js';
 import { compileCinematicShotDocument, compileStoryShotPrompt, shotPromptSourceFingerprint } from './CinematicShotDocumentCompiler.js';
 import {compileStoryPromptPacket, storyPromptKind} from './CinematicStoryPromptPacket.js';
-import {compileMergedStoryPrompt} from './CinematicMergedStoryPrompt.js';
+import {compileMergedStoryPrompt, savedMergeSources} from './CinematicMergedStoryPrompt.js';
+import {isValidRevisionTiming} from './StoryRevisionTiming.js';
 import {mergedSequenceClock, normalizeMergedStoryReferences} from './StoryPromptFormatting.js';
 import { cinematicDataLineageService } from './CinematicDataLineageService.js';
 import { cinematicFieldManifestService } from './CinematicFieldManifestService.js';
@@ -185,6 +186,8 @@ export class CinematicApplicationService {
     if (assignmentId && !assignment) throw new CinematicError('cinematic_cast_assignment_not_found', 'Cast Assignment not found.', 404);
     if (['shots', 'environment', 'scene_direction'].includes(operation) && !scene) throw new CinematicError('cinematic_scene_not_found', 'Select a Scene first.', 400);
     if (operation === 'wardrobe' && !assignment) throw new CinematicError('cinematic_cast_assignment_not_found', 'Select a Character first.', 400);
+    if (operation === 'shots' && input.purpose === 'merge_shot_prompt') savedMergeSources(scene,input.shotIds,input.template);
+    if (operation === 'chapters' && input.purpose === 'episode_publication') publicationWritingInput(project, input);
     const workspace = await this.seriesService.getWorkspace(projectId, actor);
     const rootId = workspace.productionProject.storyProjectId;
     const root = rootId === project.id ? project : await this.repository.findForActor(rootId, actor);
@@ -251,7 +254,9 @@ export class CinematicApplicationService {
       switch (operation) {
         case 'characters': return this.proposeFullStory(projectId, { ...input, purpose: 'characters' }, actor, { beforeDispatch });
         case 'chapter_outline': return this.proposeChapterOutline(projectId, input, actor, { beforeDispatch });
-        case 'chapters': return this.proposeChapters(projectId, input, actor, { beforeDispatch, onProgress });
+        case 'chapters': return input.purpose === 'episode_publication'
+          ? this.draftEpisodePublication(projectId, input, actor, beforeDispatch)
+          : this.proposeChapters(projectId, input, actor, { beforeDispatch, onProgress });
         case 'scenes': return this.proposeScenes(projectId, input, actor, { beforeDispatch, onProgress });
         case 'shots': return this.proposeShots(projectId, sceneId, input, actor, { beforeDispatch });
         case 'environment': return this.proposeSceneEnvironment(projectId, sceneId, input, actor, { beforeDispatch });
@@ -408,6 +413,56 @@ export class CinematicApplicationService {
       return project;
     });
     return this.getProject(projectId, actorContext);
+  }
+
+  async episodePublication(projectId, actor) {
+    const project = await this.repository.findForActor(projectId, actor);
+    if (!project) throw new CinematicError('cinematic_project_not_found', 'Episode not found.', 404);
+    return publicationView(project);
+  }
+
+  async draftEpisodePublication(projectId, input, actor, beforeDispatch) {
+    const project = await this.repository.findForActor(projectId, actor);
+    if (!project) throw new CinematicError('cinematic_project_not_found', 'Episode not found.', 404);
+    assertExpectedVersion(project, input.expectedVersion);
+    const context = publicationWritingInput(project, input);
+    const workspace = await this.seriesService.getWorkspace(project.id, actor);
+    const continuity = await this.episodeWritingContext(project, actor, workspace);
+    const writingSettings = await this.projectWritingSettings(project, actor, workspace);
+    await beforeDispatch?.();
+    const draft = await this.fullStoryService.draftEpisodePublication({
+      ...context, direction:writingSettings?.direction || context.direction, canon:continuity.canon?.text
+    }, writingSettings);
+    return {...draft, sourceRevisionId:context.sourceRevisionId};
+  }
+
+  async saveEpisodePublication(projectId, input, actor) {
+    return this.repository.mutateForActor(projectId, actor, async project => {
+      assertEditable(project);
+      assertExpectedVersion(project, input.expectedVersion);
+      const view = publicationView(project);
+      if (!view.sourceRevisionId || input.sourceRevisionId !== view.sourceRevisionId)
+        throw new CinematicError('cinematic_episode_publication_stale', 'Review the current episode before saving.', 409);
+      if (input.cover && !input.platform) {
+        const cover = input.cover;
+        if (!publicationText(cover.jobId,200) || !publicationText(cover.prompt,24000) ||
+            !publicationText(cover.concept,4000) || !validPublicationScene(project, cover.sceneId) ||
+            !Array.isArray(cover.referenceIds) || cover.referenceIds.length > 32 ||
+            !cover.referenceIds.every(id => publicationText(id,300)) || new Set(cover.referenceIds).size !== cover.referenceIds.length)
+          throw new CinematicError('cinematic_episode_publication_invalid','Review the cover image and its reference list.');
+        const asset = await this.storyboardAssetService.approveGenerationResult({jobId:cover.jobId},actor);
+        view.publication.cover = {jobId:cover.jobId, assetId:asset.assetId, imageUrl:asset.imageUrl, thumbnailUrl:asset.thumbnailUrl,
+          concept:cover.concept.trim(), prompt:cover.prompt.trim(), sceneId:cover.sceneId || null,
+          referenceIds:cover.referenceIds, sourceRevisionId:view.sourceRevisionId};
+      } else {
+        if (input.cover || !['facebook','tiktok'].includes(input.platform) || !publicationText(input.text,12000) || !publicationText(input.language,80))
+          throw new CinematicError('cinematic_episode_publication_invalid','Review the platform, language and caption.');
+        view.publication.copy[input.platform] = {language:input.language,text:input.text.trim(),sourceRevisionId:view.sourceRevisionId};
+      }
+      project.episodePublication = view.publication;
+      project.version += 1;
+      return publicationView(project);
+    });
   }
 
   async getProject(projectId, actorContext) {
@@ -1039,6 +1094,7 @@ export class CinematicApplicationService {
       const scene = project.scenes.find(item => item.id === sceneId);
       if (!scene) throw new CinematicError('cinematic_scene_not_found','Scene not found.',404);
       const source = {...project,writingSettings:root.writingSettings,videoDirection:String(root.setup?.videoDirection || '')};
+      savedMergeSources(scene,shotIds,template);
       const packet = compileMergedStoryPrompt(source,scene,shotIds,template);
       assertCharacterReferences(packet);
       if (!packet.ready || edited.sourceFingerprint !== packet.sourceFingerprint) {
@@ -1087,10 +1143,11 @@ export class CinematicApplicationService {
     return {project, scene:project.scenes.find(scene => scene.id === sceneId)};
   }
 
-  async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext) {
+  async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext,selectedShotPrompts) {
     const context = scenePromptContext(scene,shots,input.language);
     const episode = await this.episodeWritingContext(project,actorContext);
     const narrative = { ...episode, currentChapter: project.chapterStory || null,
+      ...(selectedShotPrompts && {selectedShotPrompts}),
       artBrief: {scene:scene.artDirection, shots:shots.map(({id},index) => ({
         shotNumber:index+1, direction:scene.shots.find(shot => shot.id === id)?.artDirection
       }))} };
@@ -1100,6 +1157,14 @@ export class CinematicApplicationService {
       context.sequenceFormat = 'director-brief';
       context.selectedTiming = context.selectedTiming.map(({position,startMs,endMs},index) =>
         ({position,shotNumber:index+1,startSeconds:clock.seconds(startMs),endSeconds:clock.seconds(endMs)}));
+    }
+    if (input.revisionInstruction !== undefined) {
+      if (!selectedShotPrompts || typeof input.revisionInstruction !== 'string' || !input.revisionInstruction.trim()
+        || input.revisionInstruction.length > 2000 || !input.refineDraft
+        || !isValidRevisionTiming(input.revisionInstruction,shots.at(-1).endMs / 1000)) {
+        throw new CinematicError('cinematic_prompt_revision_input','Provide a revision instruction within this clip and its current draft.',400);
+      }
+      context.revisionInstruction = input.revisionInstruction.trim();
     }
     if (input.refineDraft !== undefined) {
       const limit = cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters;
@@ -1139,6 +1204,7 @@ export class CinematicApplicationService {
     if (input.purpose === 'merge_shot_prompt') {
       const scene = project.scenes.find(item => item.id === sceneId);
       if (!scene) throw new CinematicError('cinematic_scene_not_found','Scene not found.',404);
+      const selectedShotPrompts = savedMergeSources(scene,input.shotIds,input.template);
       const packet = compileMergedStoryPrompt(project,scene,input.shotIds,input.template);
       assertCharacterReferences(packet);
       if (!packet.ready) throw new CinematicError('cinematic_opening_frame_required','Choose an opening frame for the first selected shot.',400);
@@ -1146,7 +1212,7 @@ export class CinematicApplicationService {
         ? compileMergedStoryPrompt({...project, writingSettings:withStorySkillOverride(project.writingSettings,input.skillIdsOverride)},scene,input.shotIds,input.template)
         : packet;
       const {text,provenance,reviewNotes} = await this.writeStoryPrompt(input,project,scene,packet.shots,
-        writingPacket.text,packet.cues,packet.findings,beforeDispatch,actorContext);
+        writingPacket.text,packet.cues,packet.findings,beforeDispatch,actorContext,selectedShotPrompts);
       return {template:packet.template,shots:packet.shots,references:packet.references,sourceFingerprint:packet.sourceFingerprint,
         maximumPromptCharacters:cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters,
         text:normalizeMergedStoryReferences(text),provenance,reviewNotes};
@@ -3524,6 +3590,42 @@ function requireEditableShot(project, sceneId, shotId, expectedShotVersion) {
 function assertCharacterReferences(packet) {
   if (packet.missingCharacters?.length) throw new CinematicError('cinematic_character_reference_required',
     `Add a reference image in Characters for: ${packet.missingCharacters.join(', ')}.`, 400, {names:packet.missingCharacters});
+}
+
+function publicationText(value, limit) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
+}
+
+function validPublicationScene(project, sceneId) {
+  return !sceneId || project.scenes?.some(scene => scene.id === sceneId);
+}
+
+function publicationSource(project) {
+  const revision = project.chapterVersions?.find(item => item.id === project.activeChapterVersionId);
+  const story = revision?.story || project.chapterStory || '';
+  const sourceRevisionId = story.trim() ? revision?.id || crypto.createHash('sha256').update(story).digest('hex') : '';
+  return {story, sourceRevisionId};
+}
+
+function publicationView(project) {
+  return {version:project.version,sourceRevisionId:publicationSource(project).sourceRevisionId,
+    publication:{cover:project.episodePublication?.cover || null,copy:{...project.episodePublication?.copy}}};
+}
+
+function publicationWritingInput(project,input) {
+  const source = publicationSource(project);
+  if (!source.sourceRevisionId) throw new CinematicError('cinematic_episode_script_required','Save an episode script first.',409);
+  if (!['cover','facebook','tiktok'].includes(input.kind) || !publicationText(input.language,80) ||
+      !validPublicationScene(project,input.sceneId) || (input.instruction && !publicationText(input.instruction,2000)))
+    throw new CinematicError('cinematic_episode_publication_invalid','Review the publication settings.');
+  const references = input.references || [];
+  if (!Array.isArray(references) || references.length > 32 || !references.every(ref => ref && publicationText(ref.role,100) && publicationText(ref.label,500)))
+    throw new CinematicError('cinematic_episode_publication_invalid','Review the reference list.');
+  const scene = project.scenes?.find(item => item.id === input.sceneId);
+  return {...source, title:project.chapterTitle || project.title,
+    episodeNumber:project.seriesMembership?.chapterNumber ?? project.chapterOrigin?.chapterNumber ?? project.setup?.startingEpisode ?? 1,
+    kind:input.kind,language:input.language,instruction:input.instruction || '', references:references.map(({role,label})=>({role,label})),
+    direction:project.setup?.storyDirection, scene:scene && {title:scene.title,setting:scene.setting,synopsis:scene.synopsis}};
 }
 
 export class CinematicError extends Error {

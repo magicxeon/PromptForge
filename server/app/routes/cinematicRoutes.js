@@ -177,6 +177,15 @@ export function registerCinematicRoutes(app, {
     });
   }
 
+  app.get('/api/cinematic/projects/:projectId/episode-publication', async (req, res) => {
+    try { res.set('Cache-Control','private, no-store').json(await cinematicService.episodePublication(req.params.projectId,req.actorContext)); }
+    catch (error) { sendCinematicError(res,error); }
+  });
+  app.patch('/api/cinematic/projects/:projectId/episode-publication', async (req, res) => {
+    try { res.json(await cinematicService.saveEpisodePublication(req.params.projectId,req.body || {},req.actorContext)); }
+    catch (error) { sendCinematicError(res,error); }
+  });
+
   app.post('/api/cinematic/projects/:projectId/chapter-proposals', async (req, res) => {
     try { res.status(201).json(await cinematicService.executeWriting(req.params.projectId, { operation: 'chapters', input: req.body || {} }, req.actorContext)); }
     catch (error) { sendCinematicError(res, error); }

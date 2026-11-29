@@ -1,4 +1,5 @@
 {
+  "openPublication": "ปกและคำโปรย",
   "wardrobePicker":{"scene":"ชุดที่ใช้ในซีนนี้","shot":"ชุดที่ใช้เฉพาะช็อตนี้","inherit":"ตามซีน · {{name}}","base":"ภาพหลักของตัวละคร","previous":"ใช้ชุดจากซีนก่อน · {{name}}","missing":"ชุด {{name}} ยังไม่มีรูป เพิ่มรูปได้ที่เมนูตัวละคร","saving":"กำลังบันทึกชุด…"},
   "warningHeading": "ข้อควรตรวจสอบ",
   "scenePartsProgress": "เสนอซีนแล้ว {{completed}} จาก {{total}} ส่วน",

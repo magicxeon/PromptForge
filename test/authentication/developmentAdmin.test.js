@@ -132,6 +132,9 @@ test('local admin HTTP uses fixed role, valid CSRF for isolated commands, bounde
   const chapterProposal = '/api/cinematic/projects/fixture/chapter-proposals';
   assert.equal((await request(chapterProposal, 'POST', headers)).status, 403);
   const writingSettings = '/api/cinematic/projects/fixture/writing-settings';
+  const publication = '/api/cinematic/projects/fixture/episode-publication';
+  assert.equal((await request(publication)).status, 403);
+  assert.equal((await request(publication, 'PATCH', headers)).status, 403);
   const characterWrites = ['/api/cinematic/projects/fixture/shared-characters/new', '/api/cinematic/projects/fixture/chapter-characters'];
   for (const url of characterWrites) assert.equal((await request(url, 'PUT', headers)).status, 403);
   assert.equal((await request(writingSettings, 'PATCH', headers)).status, 403);
@@ -146,6 +149,11 @@ test('local admin HTTP uses fixed role, valid CSRF for isolated commands, bounde
   assert.equal((await request(chapterProposal, 'POST', { ...liveHeaders, origin: 'https://untrusted.invalid' })).status, 403);
   assert.equal((await request(chapterProposal, 'GET', liveHeaders)).status, 403);
   assert.equal((await request(writingSettings, 'PATCH', liveHeaders)).status, 200);
+  assert.equal((await request(publication)).status, 200);
+  assert.equal((await request(publication, 'PATCH', liveHeaders)).status, 200);
+  assert.equal((await request(publication, 'PATCH')).status, 403);
+  assert.equal((await request(publication, 'PATCH', { ...liveHeaders, origin: 'https://untrusted.invalid' })).status, 403);
+  assert.equal((await request(publication, 'DELETE', liveHeaders)).status, 403);
   for (const url of characterWrites) {
     assert.equal((await request(url, 'PUT', liveHeaders)).status, 200);
     assert.equal((await request(url, 'PUT')).status, 403);

@@ -6,6 +6,8 @@ import * as series from "../../../../web/src/features/cinematic/api/cinematicSer
 import type {CinematicProject} from "../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 import {useStoryWorkspace} from "./data/useStoryWorkspace";
 import {ScriptPanel} from "./ScriptPanel";
+import {EpisodePublicationDialog} from "./EpisodePublicationDialog";
+import {episodeLabel} from "./data/episodeLabel";
 import {StoryRunSkillContext, StoryRunSkillPicker} from "./StoryRunSkills";
 import {ChapterContinuityReview} from "./ChapterContinuityReview";
 import {isSceneComplete, ScenePanel} from "./scenes/ScenePanel";
@@ -31,6 +33,7 @@ function ProjectWorkspace({id}:{id:string}) {
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
   const [drawer,setDrawer]=useState(false);
+  const [publication,setPublication]=useState(false);
   const [draftProgress,setDraftProgress]=useState<ChapterDraftProgress|null>(null);
   const [overrides,setOverrides]=useState<Record<string,string[]|undefined>>({});
   const overrideFor=(task:string)=>overrides[task]?.filter(id=>owner?.writingSettings?.skillIds.includes(id));
@@ -57,6 +60,10 @@ function ProjectWorkspace({id}:{id:string}) {
   const defaultStep=project.chapterOrigin || (project.activeChapterVersionId && !project.activeFullStoryVersionId) ? "episode" : "script";
   const step=scene?(selectedStep==="shots"?"shots":"staging"):["scenes","chapters","characters","episode","script"].includes(selectedStep??"")?selectedStep!:defaultStep;
   const full=step==="script";
+  const isSeries = owner?.writingSettings?.direction?.format === "series" ||
+    (!owner?.writingSettings?.direction?.format && !!project.seriesMembership);
+  const episodeNumber = isSeries ? project.seriesMembership?.chapterNumber ??
+    chapters.data?.chapters.find(chapter=>chapter.projectId===id)?.order : undefined;
   function goStage(stage:string) {
     if(scene)lastScene.current=scene.id;
     if(stage==="shots"||stage==="staging"){selectScene(scenes.find(s=>s.id===lastScene.current)?.id||scenes[0]?.id,stage);return;}
@@ -117,7 +124,7 @@ function ProjectWorkspace({id}:{id:string}) {
           <span>{t(owner?.writingSettings?.direction?.format === "series" ? "brief.episode"
             : owner?.writingSettings?.direction?.format === "feature" ? "brief.chapter" : "chapter")}</span>
           <select disabled={busy} value={id} onChange={event=>navigate("/story/"+encodeURIComponent(event.target.value)+"?step=episode")}>
-            {chapters.data.chapters.map(chapter=><option key={chapter.projectId} value={chapter.projectId}>{chapter.order} · {chapter.title}</option>)}
+            {chapters.data.chapters.map(chapter=><option key={chapter.projectId} value={chapter.projectId}>{isSeries ? episodeLabel(chapter.seriesMembership?.chapterNumber ?? chapter.order,chapter.title) : chapter.order+" · "+chapter.title}</option>)}
           </select>
         </label>}
         {chapters.data&&owner&&manifest.data?.writingSettings&&<WritingSettings project={owner} sourceScript={full?owner.fullStoryVersions.find(v=>v.id===owner.activeFullStoryVersionId)?.content:project.chapterStory} catalog={manifest.data.writingSettings} disabled={busy}/>}
@@ -139,7 +146,7 @@ function ProjectWorkspace({id}:{id:string}) {
     {step!=="scenes"&&step!=="characters"&&scenes.length>0&&<button className="story-index-toggle" aria-expanded={drawer} onClick={()=>setDrawer(!drawer)}>{t("sceneIndex")} ({scenes.length})</button>}
     <fieldset disabled={busy} className="story-layout" data-stage={step} data-sidebar={step!=="characters"&&scenes.length>0}><legend className="sr-only">{t("workspace")}</legend>
       {step!=="characters"&&(step==="scenes"||scenes.length>0)&&<aside className="story-index" data-open={step==="scenes"||drawer}>
-        <header><h2>{t("sceneIndex")}</h2><span>{scenes.length}</span></header>
+        <header><h2>{episodeLabel(episodeNumber,t("sceneIndex"))}</h2><span>{scenes.length}</span></header>
         <ol>{scenes.map((s,i)=><li key={s.id}><button data-completed={isSceneComplete(s)} aria-current={scene?.id===s.id?"page":undefined} onClick={()=>selectScene(s.id)}>
           <span className="story-scene-num">{i+1}</span><span className="story-scene-copy"><strong>{s.title}</strong>
           <ProductionMarks plan={s.productionPlan} scene showReasons={false}/>
@@ -152,8 +159,12 @@ function ProjectWorkspace({id}:{id:string}) {
       </aside>
       }
       {step!=="scenes"&&<section className="story-reader">
+        {step==="episode" && project.activeChapterVersionId && <header className="story-publication-entry">
+          <strong>{episodeLabel(episodeNumber,project.title)}</strong>
+          <button type="button" onClick={()=>setPublication(true)}>{t("openPublication")}</button>
+        </header>}
         {step==="characters" ? owner && <StoryCharacters key={JSON.stringify([identityScope,owner.id])} project={project} owner={owner} catalog={catalog} run={run} error={error} busy={busy}/>
-        :scene?<ScenePanel key={scene.id} project={project} scene={scene} index={scenes.indexOf(scene)+1} run={run} error={error}
+        :scene?<ScenePanel key={scene.id} project={project} scene={scene} index={scenes.indexOf(scene)+1} episodeNumber={episodeNumber} run={run} error={error}
           stage={step==="shots"?"shots":"staging"} showStage={stage=>selectScene(scene.id,stage)} openScene={id=>selectScene(id,"shots")}
           aspectRatio={owner?.writingSettings?.direction?.aspectRatio??project.aspectRatio}
           mergeTemplate={owner?.writingSettings?.direction?.destination === "flow" ? "flow" : "seedance"}
@@ -167,6 +178,8 @@ function ProjectWorkspace({id}:{id:string}) {
           openPlan={()=>goStage("chapters")} requestScenes={requestScenes} pending={!!sceneProposal} skills={skillsFor("full_story")}/>}
       </section>}
     </fieldset>
+    {publication && <EpisodePublicationDialog key={project.id} project={project} episodeNumber={episodeNumber}
+      cast={owner?.castAssignments} close={()=>setPublication(false)} run={run} error={error}/>}
     {busy && !activity && <div className="story-saving" role="status"><ProcessingSpinner/> {t("processing")}</div>}
     {activity && activity!=="shotRevision" && !(activity==="scenes"&&review==="scene"&&sceneProposal) && !(activity==="shots"&&review==="shot"&&shotProposal) &&
       <Dialog label={t("writingActivity."+activity)} onClose={()=>{}}>

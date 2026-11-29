@@ -44,6 +44,7 @@ const adminWrites = [
 const projectUuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const dubBatchPath = '/api/dub-sub/projects/' + projectUuid + '/dubbing-batches';
 const liveReads = [
+  /^\/api\/cinematic\/projects\/[\w-]+\/episode-publication$/,
   /^\/api\/cinematic\/projects\/[\w-]+\/scenes\/[\w-]+\/shots\/[\w-]+\/writer-preparation$/,
   /^\/api\/cinematic\/(?:authoring-manifest|projects(?:\/[\w-]+(?:\/series|\/writing\/operations\/[\w-]+)?)?)$/,
   new RegExp('^' + dubBatchPath + '$'),
@@ -69,6 +70,7 @@ const liveReads = [
   /^\/api\/credits\/ledger$/,
 ];
 const liveWrites = [
+  ['PATCH', /^\/api\/cinematic\/projects\/[\w-]+\/episode-publication$/],
   ['DELETE', /^\/api\/cinematic\/production-projects\/(?:cineproj|cineseries)_[\w-]+$/],
   ['POST', /^\/api\/cinematic\/projects\/[\w-]+\/scenes\/[\w-]+\/environment\/approve$/],
   ['PATCH', /^\/api\/cinematic\/projects\/[\w-]+\/scenes\/[\w-]+\/environment$/],

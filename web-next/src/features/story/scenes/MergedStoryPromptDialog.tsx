@@ -18,22 +18,24 @@ import {CinematicWritingCancelled} from "../../../../../web/src/features/cinemat
 import {OpeningFramePicker} from "./OpeningFramePicker";
 import {PreviousFrameAdvice,previousFrameSuggestions} from "./PreviousFrameAdvice";
 import {SeedancePacingNote} from "./SeedancePacingNote";
+import {hasSavedShotPrompt, MissingShotPrompts} from "./MissingShotPrompts";
+import {isValidRevisionTiming} from "../../../../../server/domain/cinematic/StoryRevisionTiming.js";
 import {StoryPromptReviewDialog,useStoryPromptReview} from "./StoryPromptReview";
 import "./promptTranslations";
 import "./storyPrompt.css";
 
 type Format = "flow" | "seedance";
 type Packet = Awaited<ReturnType<typeof buildMergedStoryPrompt>>;
-function displayPrompt(packet?: Pick<Packet,"text"|"shots"|"template">) {
+export function displayMergedPrompt(packet?: Pick<Packet,"text"|"shots"|"template">) {
   if (!packet) return "";
   const normalized = normalizeMergedStoryReferences(packet.text);
   return packet.template === "seedance" && mergedSequenceClock(packet.shots).precise
     ? normalized : formatStoryPromptWholeSeconds(normalized);
 }
 
-export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplate, run, error, close}: {
+export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplate, run, error, close, repair}: {
   project: CinematicProject; scene: CinematicScene; shotIds: string[]; initialTemplate: Format;
-  run: RunWriting; error: string; close: () => void;
+  run: RunWriting; error: string; close: () => void; repair:(id:string,template:Format)=>void;
 }) {
   const {t,i18n} = useTranslation("storyPrompt");
   const takeSkills = useTakeStoryRunSkills("shots");
@@ -49,7 +51,9 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
   const [expanded,setExpanded] = useState(false);
   const [baseText, setBaseText] = useState<string | null>();
   const [saveConflict, setSaveConflict] = useState(false);
-  const [operation, setOperation] = useState<"build" | "frame" | "save">();
+  const [operation, setOperation] = useState<"build" | "frame" | "save" | "revise">();
+  const [instruction,setInstruction]=useState("");
+  const [proposal,setProposal]=useState<Packet>();
   const promptReview = useStoryPromptReview<Packet>();
   const [picker, setPicker] = useState(false);
   const [copyState, setCopyState] = useState<"copied" | "copyFailed">();
@@ -58,12 +62,12 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
   const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
   const packet = built ?? saved;
   const referenceImages = usePromptReferenceImages(packet?.references);
-  const savedDisplayText = saved && displayPrompt(saved);
-  const text = edit ?? displayPrompt(packet);
+  const savedDisplayText = saved && displayMergedPrompt(saved);
+  const text = edit ?? displayMergedPrompt(packet);
   const limit = packet?.maximumPromptCharacters;
   const excess = limit === undefined ? 0 : Math.max(0, text.length - limit);
   const dirty = Boolean(packet && (text !== savedDisplayText || packet.sourceFingerprint !== saved?.sourceFingerprint));
-  const blocker = useBlocker(dirty || Boolean(operation) || Boolean(promptReview.stage));
+  const blocker = useBlocker(dirty || Boolean(proposal) || Boolean(operation) || Boolean(promptReview.stage));
   const selected = scene.shots.filter(shot => shotIds.includes(shot.id)).sort((a, b) => a.orderKey - b.orderKey);
   let duration = 0;
   const timeline = packet?.shots ?? selected.map(shot => {
@@ -72,12 +76,14 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
     return {id: shot.id, title: shot.title, startMs, endMs: duration};
   });
   const totalMs = timeline.at(-1)?.endMs ?? 0;
+  const invalidLine=instruction.split(/\r?\n/).findIndex(line=>!isValidRevisionTiming(line,totalMs/1000));
   const clockSeconds = template === "seedance" ? mergedSequenceClock(timeline).seconds : (ms:number) => ms / 1000;
-  const issues = template === "seedance" && packet ? inspectStoryPromptDraft(text,packet.references,totalMs,displayPrompt(packet)) : [];
+  const issues = template === "seedance" && packet ? inspectStoryPromptDraft(text,packet.references,totalMs,displayMergedPrompt(packet)) : [];
   const clockIssues = issues.filter(issue => issue.key === "reviewClock");
   const otherIssues = issues.filter(issue => issue.key !== "reviewClock");
   const first = selected[0];
   const missing = selected.length !== shotIds.length;
+  const missingSaved=selected.some(shot=>!hasSavedShotPrompt(shot,template));
   const needsFrame = template === "flow" && !first?.approvedStoryboardSource;
   const outdated = packet?.shots.filter(shot => !selected.some(current => current.id === shot.id)
     || (built && selected.find(current => current.id === shot.id)?.version !== shot.version)
@@ -87,13 +93,15 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
   const busy = Boolean(operation) || Boolean(promptReview.stage);
   const changedElsewhere = saveConflict || (baseText !== undefined && baseText !== (saved?.text ?? null));
 
-  function confirmDiscard(action: () => void, confirm = dirty) {
+  function confirmDiscard(action: () => void, confirm = dirty || Boolean(proposal)) {
     if (busy) return;
     if (confirm) setDiscardAction(() => action);
     else action();
   }
   function changeTemplate(next: Format) {
     setTemplate(next);
+    setInstruction("");
+    setProposal(undefined);
     setBuilt(undefined);
     setEdit(undefined);
     setBaseText(undefined);
@@ -103,7 +111,7 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
     setCopyState(undefined);
   }
   async function build() {
-    if (busy || missing || needsFrame) return;
+    if (busy || missing || missingSaved || needsFrame || proposal) return;
     setOperation("build");
     setShowError(true);
     setFailedBuild(false);
@@ -129,8 +137,20 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
       });
     } finally { setOperation(undefined); }
   }
+  async function revise() {
+    if (busy || !packet || !text.trim() || !instruction.trim() || invalidLine>=0 || missingSaved || missing || needsFrame || outdated.length || changedElsewhere || proposal) return;
+    setOperation("revise");
+    setShowError(true);
+    try {
+      await run(async()=>{
+        const result=await buildMergedStoryPrompt(project.id,scene.id,selected.map(shot=>shot.id),project.version,template,
+          i18n.language.startsWith("th")?"th":"en",text,takeSkills(),instruction.trim());
+        setProposal(result);
+      });
+    } finally { setOperation(undefined); }
+  }
   async function save() {
-    if (busy || !packet || !text.trim() || excess || outdated.length || missing || checking || reviewError || changedElsewhere) return;
+    if (busy || proposal || !packet || !text.trim() || excess || outdated.length || missing || checking || reviewError || changedElsewhere) return;
     setOperation("save");
     setShowError(true);
     try {
@@ -173,7 +193,7 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
   )}</ol>}<PreviousFrameAdvice project={project} scene={scene} suggestions={suggestions} run={run}
     disabled={busy || dirty || changedElsewhere} onSaved={()=>{setBuilt(undefined);setCopyState(undefined);}}/></>;
   function promptEditor(id:string) {
-    return <textarea id={id} rows={10} value={text} readOnly={busy || !!outdated.length || missing || changedElsewhere}
+    return <textarea id={id} rows={10} value={text} readOnly={busy || !!proposal || !!outdated.length || missing || changedElsewhere}
       aria-invalid={excess > 0 || undefined} aria-describedby={excess ? id+"-limit" : undefined}
       onChange={event=>{
         if (baseText === undefined) setBaseText(saved?.text ?? null);
@@ -211,6 +231,8 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
         <button disabled={busy} onClick={() => setPicker(true)}>{t("chooseFrame")}</button></div>}
       {changedElsewhere && <p role="alert">{t("merge.saveConflict")}</p>}
       {missing && <p role="alert">{t("merge.missing")}</p>}
+      <MissingShotPrompts shots={selected} template={template} disabled={busy}
+        open={id=>confirmDiscard(()=>repair(id,template))}/>
       {!!packet?.missingCharacters?.length && <p role="alert">{t("missingCharacters",{names:packet.missingCharacters.join(", ")})}</p>}
       <StoryWarnings messages={[outdated.length > 0 && t("merge.changed", {shots: outdated.map(shot => shot.title).join(", ")}),
         promptReview.usedFirstDraft && t("refinement.invalidFallback"), ...(packet?.reviewNotes ?? [])]}/>
@@ -223,6 +245,24 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
       </details>}
       {otherIssues.map((issue,i)=><p role="status" key={i}>{t(issue.key,{value:issue.value})}</p>)}
       {referenceList && <section><h3>{t("attachments")}</h3>{referenceList}</section>}
+      {packet && <details className="story-merge-revision">
+        <summary>{t("merge.reviseTitle")}</summary>
+        <label htmlFor="merge-instruction">{t("merge.instructions")}</label>
+        <textarea id="merge-instruction" rows={3} value={instruction} disabled={busy || !!proposal}
+          placeholder={t("merge.instructionExample")} onChange={event=>setInstruction(event.target.value)}
+          aria-invalid={invalidLine>=0} aria-describedby={invalidLine>=0?"merge-time-error":undefined}/>
+        {invalidLine>=0 && <p id="merge-time-error" role="alert">{t("merge.invalidTime",{line:invalidLine+1,seconds:totalMs/1000})}</p>}
+        {proposal ? <section className="story-merge-revision-review" aria-label={t("merge.proposed")}>
+          <h3>{t("merge.proposed")}</h3>
+          <div className="story-merge-comparison">{[text,displayMergedPrompt(proposal)].map((value,index)=>
+            <div key={index}><strong>{t(index?"merge.proposed":"merge.before")}</strong><pre>{value}</pre></div>)}</div>
+          <div className="story-actions"><button className="primary" disabled={changedElsewhere || !!outdated.length}
+            onClick={()=>{setBaseText(previous=>previous===undefined?saved?.text??null:previous);setBuilt(proposal);
+              setEdit(displayMergedPrompt(proposal));setProposal(undefined);setCopyState(undefined);}}>{t("merge.accept")}</button>
+            <button onClick={()=>setProposal(undefined)}>{t("merge.keepDraft")}</button></div>
+        </section> : <button type="button" disabled={busy || !instruction.trim() || invalidLine>=0 || !text.trim() || missingSaved || missing || needsFrame || !!outdated.length || changedElsewhere || checking || !!reviewError}
+          onClick={()=>void revise()}>{t("merge.propose")}</button>}
+      </details>}
       {packet && <section>
         <div className="story-prompt-text-heading"><label htmlFor="merge-text">{story("promptText")}</label>
           <button type="button" aria-haspopup="dialog" onClick={()=>setExpanded(true)}><Maximize2 size={16}/>{t("expand")}</button></div>
@@ -237,13 +277,13 @@ export function MergedStoryPromptDialog({project, scene, shotIds, initialTemplat
       {showError && error && !changedElsewhere && <p role="alert">{error}</p>}
       {copyState === "copyFailed" && <p role="status">{t(copyState)}</p>}
       <footer className="story-actions">
-        <button className={packet ? undefined : "primary"} disabled={busy || missing || needsFrame || checking || changedElsewhere}
+        <button className={packet ? undefined : "primary"} disabled={busy || !!proposal || missing || missingSaved || needsFrame || checking || changedElsewhere}
           onClick={() => confirmDiscard(() => void build(), edit !== undefined && edit !== packet?.text)}>
           {failedBuild ? t("retry") : t(packet ? "merge.rebuild" : "merge.create")}
         </button>
         {packet && <>
           {copyButton}
-          <button className="primary" disabled={referenceImages.pending || busy || !text.trim() || excess > 0 || !!outdated.length || missing || checking || !!reviewError || changedElsewhere || !dirty}
+          <button className="primary" disabled={referenceImages.pending || busy || !!proposal || !text.trim() || excess > 0 || !!outdated.length || missing || checking || !!reviewError || changedElsewhere || !dirty}
             onClick={() => void save()}>{story("savePrompt")}</button>
         </>}
       </footer>

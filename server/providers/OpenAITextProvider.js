@@ -337,7 +337,8 @@ export class OpenAITextProvider {
       ? 'Compose one director’s brief for the selected clip. Read all the evidence first. Synthesize a single sequence across the supplied section slots. Give the opening a concrete composition and blocking. For each camera setup identify the subject of attention. Carry the previous visible action, gaze or motivated sound into the next setup when supported, and land on the last selected visible state. Make genre and colour temperature observable using the approved art direction. Keep setting and reference descriptions free of future events. Cover a fact in its most useful section without repeating the action in every department.'
       : 'Localize the supplied film prompt text slots. Leave correctly written text unchanged unless the shot review calls for a correction.';
     const artReview = 'Interpret narrative.artBrief in the context of each selected shot. Translate compatible intent into visible staging, performance or lighting in the relevant slot. Preserve established facts and light sources across cuts. Omit conflicting suggestions. Do not paste the brief into the prompt.';
-    const directionReview = artReview + ' ' + (sceneContext ? [
+    const savedSources = narrative?.selectedShotPrompts ? ' The ordered saved prompts in narrative.selectedShotPrompts are authored shot material. Integrate their direction for each corresponding shot into one coherent sequence. Use the clip schedule for all times and the supplied slots for reference numbering.' : '';
+    const directionReview = artReview + savedSources + ' ' + (sceneContext ? [
       'Keep only scripted speech and scene-specific natural sounds. Resolve any conflicting music direction by omitting the score.',
       'Read the full scene context and selected sequence before phrasing any slot. The context is planning evidence only.',
       'Use the scene blockingMap to resolve positions and fixed light sources. Express only their visible consequences in each shot. Follow that shot’s cameraDirectionNotes for framing, lens effect, focus and facing. When a performer turns, retain the physical light source and change the illuminated side accordingly. Keep offscreen voices in sound or timed dialogue.',
@@ -379,9 +380,10 @@ export class OpenAITextProvider {
         'For one shot, resolve conflicting light, camera and action directions, preserve the intended emotion, and simplify crowded blocking within its time. For a still, direct only its opening image.',
         'For multiple shots, read them together. Check cut order, continuous global time, eyelines, prop contact, sound bridges and matching end/start states. Keep unseen characters and later reveals offscreen.',
         'For a sequence, compare each selected shot in order with its camera, visible action and spoken cues in the draft. Repair missing source details within their own shot.',
+        ...(context?.revisionInstruction ? ['The author requests this targeted revision in context.revisionInstruction. Apply the requested change, including explicitly requested visual events, within the specified clip times. Keep unaffected lines, source coverage, dialogue, cut times and reference numbers intact. If unsupported within these constraints, explain the conflict in reviewNotes.'] : []),
         ...(context?.template === 'seedance' ? ['Retain scripted speech and natural sounds only. Remove any direction to add music, stings, melodies or synth pads.'] : []),
         ...(context?.sequenceFormat === 'director-brief' ? ['Check the first visible frame, both sides of each cut, and the final hold. Check that the camera shows each selected action at its assigned beat and that lighting and reactions support it. The selectedTiming schedule is already the output clock.'] : []),
-        'Keep intentional pauses, spoken words, shot boundaries, references and actors. Interpret context.narrative.artBrief as creative intent for the corresponding shot. Replace copied or conflicting art notes with compatible visible details. Do not invent events, cuts or light sources. Report conflicts requiring an author decision in reviewNotes in the requested review language.',
+        'Keep intentional pauses, spoken words, shot boundaries, references and actors. Interpret context.narrative.artBrief as creative intent for the corresponding shot. Replace copied or conflicting art notes with compatible visible details. Avoid unrequested events, cuts and light sources. Report conflicts requiring an author decision in reviewNotes in the requested review language.',
         'Return only necessary replacements for lines marked editable. Use each line ID at most once. Copy the timing prefix, every inline time, and each reference number exactly in the same order. Write one line of English prose without quotation marks, new headings or speaker cues. If an edit would change a locked line or marker, leave the line and explain the issue in reviewNotes. Return an empty edits array when the draft already works.'
       ].join(' '),
       input:{lines, approvedSource:source, context}, schemaName:'cinematic_prompt_refinement',
@@ -421,6 +423,22 @@ export class OpenAITextProvider {
       errorPrefix: 'cinematic_full_story_chapters'
     });
     return { ...parseJsonOutput(payload, 'cinematic_full_story_chapters'), responseId: payload?.id || null, usage: payload?.usage || null };
+  }
+
+  async generateCinematicEpisodePublication({context,model,reasoningEffort,maxOutputTokens,timeoutMs}) {
+    const isCover = context.kind === 'cover';
+    const fields = isCover ? ['concept','prompt'] : ['text'];
+    const payload = await this.requestStructured({
+      model,input:context,reasoningEffort,maxOutputTokens,timeoutMs,schemaName:'cinematic_episode_publication',
+      instructions:[
+        'Use only events from this saved episode. Use canon for factual consistency. Avoid spoilers and unsupported details.',
+        isCover ? 'Write the concept in the requested language and an English photographic cover prompt. Compose one live-action episode poster with room for an episode number applied later. Map each supplied reference to its assigned role. Exclude lettering, collages, watermarks and logos.'
+          : 'Write in the requested language. Omit episode numbering because the application supplies it. For Facebook Reels give a narrative hook and a natural engagement question. For TikTok give a short immediate hook suitable for the clip. Return only the requested platform.'
+      ].join(' '),
+      schema:{type:'object',additionalProperties:false,required:fields,properties:Object.fromEntries(fields.map(key=>[key,{type:'string'}]))},
+      errorPrefix:'cinematic_episode_publication'
+    });
+    return {...parseJsonOutput(payload,'cinematic_episode_publication'),responseId:payload?.id,usage:payload?.usage};
   }
 
   async generateCinematicChapterOutline({ context, model, reasoningEffort, maxOutputTokens, timeoutMs }) {

@@ -74,6 +74,51 @@ async function fixture(t, serviceOverrides = {}) {
   return { service, project, repository };
 }
 
+test('episode publication saves explicit drafts independently and rejects changed or foreign sources', async t => {
+  let providerCalls = 0;
+  const {service, project, repository} = await fixture(t, {
+    fullStoryService: {
+      draftEpisodePublication: async context => {
+        providerCalls++;
+        assert.equal(context.story, 'Saved episode.');
+        return {text:'A draft to review.'};
+      }
+    },
+    storyboardAssetService: {
+      approveGenerationResult: async ({jobId}, requestingActor) => {
+        assert.equal(requestingActor.userId, actor.userId);
+        if (jobId !== 'owned') throw new Error('Image unavailable');
+        return {assetId:'asset-1',imageUrl:'/assets/asset-1',thumbnailUrl:'/assets/asset-1/preview'};
+      }
+    }
+  });
+  const read = () => service.episodePublication(project.id, actor);
+  const view = await read();
+  assert.deepEqual(view.publication, {cover:null,copy:{}});
+  await assert.rejects(service.episodePublication(project.id,{...actor,userId:'foreign-owner',username:'other'}));
+  const input = {kind:'facebook',language:'th',expectedVersion:view.version};
+  await assert.rejects(service.draftEpisodePublication(project.id,input,actor), {code:'cinematic_episode_script_required'});
+  assert.equal(providerCalls,0);
+  await repository.mutateForActor(project.id,actor,p => {p.chapterStory='Saved episode.';});
+  const draft = await service.draftEpisodePublication(project.id,input,actor);
+  assert.deepEqual((await read()).publication.copy,{});
+  const save = async patch => service.saveEpisodePublication(project.id,{
+    expectedVersion:(await read()).version,sourceRevisionId:draft.sourceRevisionId,...patch
+  },actor);
+  for (const platform of ['facebook','tiktok']) await save({platform,language:'th',text:'Approved '+platform});
+  const cover = {jobId:'owned',prompt:'Photographic cover',concept:'A reunion',referenceIds:['ref-1']};
+  const approved = await save({cover});
+  assert.equal(approved.publication.cover.assetId,'asset-1');
+  assert.equal(approved.publication.copy.facebook.text,'Approved facebook');
+  assert.equal(approved.publication.copy.tiktok.text,'Approved tiktok');
+  await assert.rejects(save({cover:{...cover,jobId:'foreign-job'}}),/Image unavailable/);
+  await assert.rejects(save({platform:'facebook',language:'th',text:'Old',expectedVersion:view.version}));
+  assert.deepEqual(await read(),approved);
+  await repository.mutateForActor(project.id,actor,p => {p.chapterStory='Revised episode.';});
+  await assert.rejects(save({platform:'facebook',language:'th',text:'Old'}), {code:'cinematic_episode_publication_stale'});
+  assert.equal((await read()).publication.cover.assetId,'asset-1');
+});
+
 test('Canon review persists missing plans even when the manuscript proposal fails', async t => {
   const {service,project,repository}=await fixture(t,{fullStoryService:{propose:async()=>{throw new Error('provider unavailable')}}});
   await repository.mutateForActor(project.id,actor,p=>{
@@ -119,7 +164,7 @@ test('Canon review batches saved manuscripts and rejects a changed source before
 
 test('shot art stays in review until accepted and updates just its shot in single and merged prompts', async t => {
   const {default:catalog}=await import('../server/config/cinematic/story-direction.v1.json',{with:{type:'json'}});
-  const {service,project}=await fixture(t,{fullStoryService:{
+  const {service,project,repository}=await fixture(t,{fullStoryService:{
     proposeShotArt:async ({shot,language,writingSettings})=>{
       assert.equal(shot.artDirection,'Dark silhouette'); assert.equal(language,'Thai');
       assert.equal(writingSettings.direction.visualStyle,'korean');
@@ -153,6 +198,11 @@ test('shot art stays in review until accepted and updates just its shot in singl
     assert.ok(revised.text.includes(catalog.visualStyles.korean.instruction));
     assert.ok(revised.text.includes(draft.artDirection));
   }
+  await repository.mutateForActor(project.id,actor,p=>{
+    for (const shot of p.scenes.find(s=>s.id===sceneId).shots) {
+      shot.storyPromptVariants={...shot.storyPromptVariants,seedance:{text:'An approved moving shot.'}};
+    }
+  });
   const merged=await service.proposeShots(project.id,sceneId,{expectedVersion:accepted.project.version,purpose:'merge_shot_prompt',
     template:'seedance',shotIds:[first.shot.id,second.shot.id]},actor);
   assert.ok(merged.text.includes(draft.artDirection));
@@ -163,23 +213,40 @@ test('shot art stays in review until accepted and updates just its shot in singl
 test('merged prompts are scene-owned and saved separately with stale and concurrent edit checks', async t => {
   let translations = 0;
   const {service, project, repository} = await fixture(t,{fullStoryService:{
+    refineStoryPrompt:async (draft,_source,_settings,context) => {
+      assert.equal(context.revisionInstruction,'วินาทีที่ 1 ให้เดินเข้าร้าน');
+      assert.equal(context.narrative.selectedShotPrompts.length,2);
+      return {text:draft+'\nApproach the entrance.'};
+    },
     translateStoryPrompt:async (text,_cues,_settings,_findings,_scene,narrative) => {
       translations++;
       assert.equal(narrative.canon?.text,'The innkeeper knows the visitor.');
       assert.equal(narrative.next,null);
+      assert.deepEqual(narrative.selectedShotPrompts.map(s=>s.text),['First saved direction.','Second saved direction.']);
       return {text,provenance:{provider:'fixture'}};
     }
   }});
   const {scene,project:initial} = await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:'merge-scene'},actor);
   const first = await service.createManualShot(project.id,scene.id,{expectedVersion:initial.version,idempotencyKey:'merge-first'},actor);
   const second = await service.createManualShot(project.id,scene.id,{expectedVersion:first.project.version,idempotencyKey:'merge-second'},actor);
-  const shots = second.scene.shots;
   const input = {purpose:'merge_shot_prompt',template:'seedance',shotIds:[second.shot.id,first.shot.id],expectedVersion:second.project.version};
+  await assert.rejects(service.quoteWriting(project.id,{operation:'shots',sceneId:scene.id,input},actor),{code:'cinematic_merged_prompt_source_missing'});
+  await assert.rejects(service.proposeShots(project.id,scene.id,input,actor),{code:'cinematic_merged_prompt_source_missing'});
+  assert.equal(translations,0);
   await repository.mutateForActor(project.id,actor,p=>{
     p.fullStoryVersions.push({id:'canon',content:'The innkeeper knows the visitor.'});
     p.confirmedFullStoryVersionId='canon';
+    const [a,b]=p.scenes.find(s=>s.id===scene.id).shots;
+    a.storyPromptVariants={seedance:{text:'First saved direction.'}};
+    b.storyPromptVariants={seedance:{text:'Second saved direction.'}};
   });
+  const shots=(await service.getProject(project.id,actor)).scenes.find(s=>s.id===scene.id).shots;
   const built = await service.proposeShots(project.id,scene.id,input,actor);
+  const revise = {...input,refineDraft:built.text};
+  await assert.rejects(service.proposeShots(project.id,scene.id,{...revise,revisionInstruction:'วินาทีที่ 999 ให้เดินเข้าร้าน'},actor),{code:'cinematic_prompt_revision_input'});
+  const suggestion = await service.proposeShots(project.id,scene.id,{...revise,revisionInstruction:'วินาทีที่ 1 ให้เดินเข้าร้าน'},actor);
+  assert.match(suggestion.text,/Approach the entrance/);
+  assert.equal((await service.getProject(project.id,actor)).version,second.project.version);
   assert.equal(translations,1);
   assert.deepEqual(built.shots.map(s=>s.id),shots.map(s=>s.id));
   const mergedPrompt = {shotIds:input.shotIds,template:input.template,text:built.text+'\nHold the final frame.',sourceFingerprint:built.sourceFingerprint,expectedSavedText:null};
@@ -195,7 +262,7 @@ test('merged prompts are scene-owned and saved separately with stale and concurr
     mergedPrompt:{...mergedPrompt,expectedSavedText:mergedPrompt.text,text:'From another tab'}},actor),{code:'cinematic_merged_prompt_changed'});
   await repository.mutateForActor(project.id,actor,p=>{
     const changed = p.scenes.find(s=>s.id===scene.id).shots[1];
-    changed.title='A new ending'; changed.shotDocument+='\nA lantern goes dark.'; changed.version++; p.version++;
+    changed.storyPromptVariants.seedance.text='A lantern goes dark.'; changed.version++; p.version++;
   });
   const reloaded=await service.getProject(project.id,actor);
   const stored=reloaded.scenes.find(s=>s.id===scene.id).mergedPrompts[0];

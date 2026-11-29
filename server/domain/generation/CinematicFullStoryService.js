@@ -148,6 +148,23 @@ export class CinematicFullStoryService {
     };
   }
 
+  async draftEpisodePublication(context,writingSettings) {
+    const policy = this.#policy(writingSettings,"chapters",context);
+    const result = await this.providerFactory(policy).generateCinematicEpisodePublication({
+      context,model:policy.model,reasoningEffort:policy.reasoningEffort,maxOutputTokens:policy.maxOutputTokens,timeoutMs:policy.timeoutMs
+    });
+    const fields = context.kind === 'cover' ? ['concept','prompt'] : ['text'];
+    const output = {};
+    for (const field of fields) {
+      const value = result?.[field];
+      if (typeof value !== 'string' || !value.trim() || value.length > ({concept:4000,prompt:24000,text:12000})[field])
+        throw Object.assign(new Error('The writing model returned an incomplete publication draft.'),{code:'cinematic_episode_publication_invalid',statusCode:502});
+      output[field] = value.trim();
+    }
+    if (output.text && Number.isInteger(context.episodeNumber)) output.text = 'EP' + context.episodeNumber + ' · ' + output.text;
+    return {...output,provenance:{provider:policy.provider,model:policy.model,responseId:result.responseId || null,usage:normalizeWritingUsage(result.usage)}};
+  }
+
   async proposeChapters(input = {}) {
     const policy = this.#policy(input.writingSettings,"chapters",input);
     const fullStory = boundedText(input.fullStory, cinematicWorkflowPolicy.authoring.fullStoryMaximumCharacters);

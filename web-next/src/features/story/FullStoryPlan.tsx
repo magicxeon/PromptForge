@@ -1,4 +1,5 @@
 import {StoryWarnings} from "./StoryWarnings";
+import {episodeLabel} from "./data/episodeLabel";
 import { useTranslation } from "react-i18next";
 import {StoryAppliedSkills,StoryRunSkillPicker,useTakeStoryRunSkills} from "./StoryRunSkills";
 import { ChevronRight, Sparkles } from "lucide-react";
@@ -27,6 +28,8 @@ export function FullStoryPlan({ project, run, goChapter, onDraftProgress }: Prop
   if (!revision) return null;
   const confirmed = project.confirmedFullStoryVersionId === revision.id;
   const plan = project.chapterOutline;
+  const chapterLabel = (number: number | undefined, title: string) => project.writingSettings?.direction?.format === "series"
+    ? episodeLabel(number,title) : number === undefined ? title : `${number}. ${title}`;
   const current = plan && !chapterOutlineIsStale(project);
   const pending = project.chapterProposals.find(p => p.scope === "all" && p.status === "pending_review");
   const applied = [...project.chapterProposals].reverse().find(p => p.status === "applied" && p.scope === "all");
@@ -54,7 +57,7 @@ export function FullStoryPlan({ project, run, goChapter, onDraftProgress }: Prop
         <button type="button" className="primary-button" onClick={() => void run(async () => ({project: await proposeCinematicChapterOutline(project.id, project.version,takeOutlineSkills())}), "outline")}><Sparkles size={16} aria-hidden/>{t("proposeOutline")}</button>
     </>}
     {confirmed && current && plan && !pending && <>
-      <ol className="story-chapter-outline">{plan.chapters.map((row,i) => <li key={i} value={row.chapterNumber}><strong>{row.title}</strong><p>{row.synopsis}</p></li>)}</ol>
+      <ol className="story-chapter-outline">{plan.chapters.map((row,i) => <li key={i} value={row.chapterNumber}><strong>{chapterLabel(row.chapterNumber,row.title)}</strong><p>{row.synopsis}</p></li>)}</ol>
       {plan.status === "proposed" ? <div className="story-actions">
         {(["approve","discard"] as const).map(action => <button key={action} onClick={() => void run(async () => ({
           project: await reviewCinematicChapterOutline(project.id,{
@@ -74,7 +77,7 @@ export function FullStoryPlan({ project, run, goChapter, onDraftProgress }: Prop
     </>}
     {pending && <>
       <h3>{t("reviewChapters")}</h3>
-      {pending.chapters.map(ch => <details key={ch.order}><summary>{ch.chapterNumber}. {ch.title}</summary><p style={{whiteSpace:"pre-wrap"}}>{ch.story}</p></details>)}
+      {pending.chapters.map(ch => <details key={ch.order}><summary>{chapterLabel(ch.chapterNumber,ch.title)}</summary><p style={{whiteSpace:"pre-wrap"}}>{ch.story}</p></details>)}
       <StoryAppliedSkills trace={pending.provenance}/>
       <StoryWarnings messages={pending.warnings}/>
       <div className="story-actions">
@@ -85,7 +88,8 @@ export function FullStoryPlan({ project, run, goChapter, onDraftProgress }: Prop
     {!!applied?.appliedProjectIds?.length && <section className="story-saved-chapters" aria-label={t("savedChapters")}>
       <h3>{t("savedChapters")}</h3>
       <ul>{applied.appliedProjectIds.map((id,index) => {
-        const title = applied.chapters[index]?.title || String(index+1);
+        const chapter = applied.chapters[index];
+        const title = project.writingSettings?.direction?.format === "series" ? episodeLabel(chapter?.chapterNumber, chapter?.title || "") : chapter?.title || String(index+1);
         return <li key={id}><button type="button" aria-label={t("openChapter",{name:title})} onClick={() => goChapter(id)}>
           <span>{title}</span>
           <span className="story-open-chapter">{t("openScript")}<ChevronRight size={15} aria-hidden/></span>
