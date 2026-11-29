@@ -12,6 +12,23 @@ import {Dialog} from "../dub-sub/Dialog";
 import {ProcessingSpinner} from "../../lib/canonical";
 import type {RunWriting} from "./data/useStoryWorkspace";
 
+// Both the current Thai document and older English drafts may put content after a colon.
+const shotHeading = /^(ระยะเวลาช็อต|ฉาก|ภาพเปิด|กล้อง|สไตล์ภาพและแสง|การแสดงตามช่วงเวลา|บทพูดและสีหน้า|เสียง|ความต่อเนื่องและข้อกำหนด|SHOT DURATION|SCENE|OPENING|CAMERA|VISUAL STYLE & LIGHTING|PERFORMANCE AND TIMELINE|DIALOGUE AND FACIAL PERFORMANCE|AUDIO|CONTINUITY AND CONSTRAINTS)(?:\s*:\s*(.*)|\s*)$/i;
+
+function ShotNotes({text}:{text:string}) {
+  const sections:{heading:string;lines:string[]}[]=[];
+  for(const line of text.split(/\r?\n/)){
+    const match=line.trim().match(shotHeading);
+    if(match) sections.push({heading:match[1],lines:[match[2]||""]});
+    else {
+      if(!sections.length) sections.push({heading:"",lines:[]});
+      sections[sections.length-1].lines.push(line);
+    }
+  }
+  return <div className="story-shot-notes">{sections.map(({heading,lines},i)=>
+    <section key={i}>{heading && <h4>{heading}</h4>}<p>{lines.join("\n").trim()}</p></section>)}</div>;
+}
+
 export function ProposalReview({project,scene,proposal,busy,error,run,close,onApplied}:{
   project:CinematicProject;scene?:CinematicScene;proposal:CinematicSceneProposal|CinematicShotProposal;
   busy:boolean;error:string;run:RunWriting;close:()=>void;onApplied:()=>void;
@@ -51,37 +68,42 @@ export function ProposalReview({project,scene,proposal,busy,error,run,close,onAp
     {feedback}
     <div className="story-proposal-actions">
       <button disabled={busy} onClick={()=>submit(false)}>{t("discardProposal")}</button>
-      <button className={shot?"primary":"primary-button"} disabled={stale||busy}
+      <button className="primary-button" disabled={stale||busy}
         onClick={()=>ordered.length?setConfirm(true):submit(true)}>{busy&&<ProcessingSpinner/>}{acceptLabel}</button>
     </div>
   </footer>;
   return <Dialog label={title} onClose={()=>{if(!busy)close();}}>
-    <div className={shot?"story-review":"story-review story-scene-review"}>
-      <header className={shot?"story-bar":"story-proposal-heading"}>
-        {shot?<h2>{title} · {contextTitle}</h2>:<div><h2>{title}</h2><p>{contextTitle}</p></div>}
+    <div className={`story-review story-scene-review ${shot?"story-shot-review":""}`}>
+      <header className="story-proposal-heading">
+        <div><h2>{title}</h2><p>{contextTitle}</p></div>
         <button disabled={busy} onClick={close}>{t("close")}</button>
       </header>
       <div className="story-proposal-toolbar">
-        {!shot && <p className="story-proposal-impact" role="status">{t("impact",counts)}</p>}
+        <p className="story-proposal-impact" role="status">{t("impact",counts)}</p>
         <button aria-pressed={source} onClick={()=>setSource(!source)}>{t(source?"proposal":"source")}</button>
       </div>
       <div className="story-compare" data-source={source}>
         <div className="story-source" hidden={!source}><h3>{t("source")}</h3><p className="story-prose">{scene?scene.synopsis||scene.storyChange:chapterSource}</p></div>
-        <div className="story-proposals">{shot && <p>{t("impact",counts)}</p>}
+        <div className="story-proposals">
           {unverified && !editedRanges && suggested.length>0 && <button disabled={stale||busy} onClick={()=>setRanges(suggested)}>{t("brief.assignRanges")}</button>}
           {!shot && ranges.length>0 ? <SceneRangeReview proposal={proposal} paragraphs={paragraphs} ranges={ranges}
-            existing={project.scenes.slice().sort((a,b)=>a.orderKey-b.orderKey)} disabled={busy||stale} onChange={setRanges}/> : <ol>{next.map((n,i)=><li key={i}><strong>{ordered[i]&&(shot||ordered[i].title!==n.title)?ordered[i].title+" → ":""}{n.title}</strong>
+            existing={project.scenes.slice().sort((a,b)=>a.orderKey-b.orderKey)} disabled={busy||stale} onChange={setRanges}/> : <ol>{next.map((n,i)=>"shotDocument" in n ? <li key={i}>
+            <header><h3>{t("shotTitle",{index:single?(scene?.shots.findIndex(s=>s.id===single)??i)+1:i+1,name:n.title})}</h3><span>{t("seconds",{n:n.durationMs/1000})}</span></header>
+            {ordered[i] && ordered[i].title!==n.title && <small>{ordered[i].title} → {n.title}</small>}
+            {n.purpose && <p>{n.purpose}</p>}
+            <details><summary>{t("shotDocument")}</summary><ShotNotes text={n.shotDocument}/></details>
+            <ProductionMarks plan={n.productionPlan}/>
+          </li> : <li key={i}><strong>{ordered[i]&&ordered[i].title!==n.title?ordered[i].title+" → ":""}{n.title}</strong>
             {ordered[i]&&"shots" in ordered[i]&&<small>{t("shotCount",{count:ordered[i].shots.length})}</small>}
-            <p className="story-prose">{"shotDocument" in n?n.shotDocument:n.synopsis}</p>
+            <p className="story-prose">{n.synopsis}</p>
             <ProductionMarks plan={n.productionPlan} scene={"synopsis" in n}/>
             {"synopsis" in n && n.productionPlan?.establishingSuggestion && <p>{t("stage.plan.suggestion")} · {n.productionPlan.establishingSuggestion}</p>}
             {"synopsis" in n && <SceneDirectionSummary scene={n}/>}</li>)}
           {ordered.slice(next.length).map(old=><li key={old.id}>{old.title} · {t("retained")}</li>)}</ol>}
           <StoryAppliedSkills trace={proposal.provenance}/>
           <StoryWarnings messages={proposal.warnings}/>
-          {shot && actions}
         </div></div>
-      {!shot && actions}
+      {actions}
     </div>
     {confirm&&<Dialog label={acceptLabel} onClose={()=>setConfirm(false)}>
       <div className={shot?"story-save-confirmation story-shot-confirmation":"story-save-confirmation"}>

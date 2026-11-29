@@ -604,3 +604,9 @@ Reviewing saved Canon also fills missing production plans from saved shot direct
 
 Persist these plans before requesting the manuscript review so a provider failure cannot prevent the local update. Refresh project data even when a previous review already filled the plans.
 
+### Scene review before proposing shots
+
+When the saved chapter revision changes, direct the author to review the scene before requesting new shots. Allow confirmation even if the scene text needs no edits. Keep pending proposals accessible. Long previous-outfit names must wrap within their own character row.
+
+Shot proposal review presents one card per shot with its title, duration and purpose visible. Expand the shooting notes within each card to read direction by section. Keep source comparison and the apply/discard controls accessible while browsing the list.
+

@@ -235,6 +235,17 @@ dialog:has(> .story-scene-review)::backdrop {background:#12271e65;}
 .story-scene-review > footer > p {margin-block-end:.5rem;color:#91382c;}
 .story-scene-review .story-proposal-actions .primary-button {width:auto;min-height:36px;}
 .story-scene-review button {white-space:normal;}
+.story-shot-review .story-proposals {background:#f5f7f5;}
+.story-shot-review .story-proposals ol {display:grid;list-style:none;padding:0;}
+.story-shot-review .story-proposals li {background:white;min-width:0;}
+.story-shot-review li > header {display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;border-bottom:1px solid #dce5db;padding-bottom:.55rem;}
+.story-shot-review li h3 {margin:0;color:#204c39;font-size:1.1rem;}
+.story-shot-review li > header span {white-space:nowrap;color:#486451;font-variant-numeric:tabular-nums;}
+.story-shot-review li > details {background:#f3f6f4;border-radius:.45rem;padding:.6rem .8rem;}
+.story-shot-notes section {padding:.65rem 0;border-top:1px solid #dce5db;}
+.story-shot-notes section:first-child {margin-top:.55rem;}
+.story-shot-notes h4 {margin:0 0 .25rem;color:#36584a;}
+.story-shot-notes p {margin:0;white-space:pre-wrap;line-height:1.65;}
 @media(max-width:40rem) {
   .story-scene-review .story-compare[data-source=true] {display:grid;grid-template-columns:minmax(0,1fr);}
 }

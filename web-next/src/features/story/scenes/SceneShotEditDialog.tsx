@@ -52,6 +52,7 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
   const editor=useCinematicTextRecovery({actorId:identityScope,projectId:project.id,documentId:"next:"+(shot?.id??scene.id),
     schema:editSchema,revision,serverValue:original});
   const draft=editor.value;
+  const needsSceneReview = !shot && Boolean(scene.sourceChapterRevisionId && scene.sourceChapterRevisionId !== project.activeChapterVersionId);
   const [baseVersion,setBaseVersion]=useState(shot?.version??scene.version);
   const stale=baseVersion!==(shot?.version??scene.version);
   const aliases=draft.speakers.map(b=>b.alias.trim());
@@ -183,8 +184,8 @@ export function SceneShotEditDialog({project,scene,shot,run,close,requestRevisio
       <ProductionPlanFields scene={!shot} plan={draft.productionPlan ?? original.productionPlan} onChange={productionPlan=>editor.setValue({...draft,productionPlan})}/>
       <footer>
         <button onClick={dismiss}>{t("close")}</button>
-        <button className={shot?"primary primary-button":"primary"} disabled={!valid||!editor.dirty}
-          onClick={()=>void save()}>{t(shot?"saveShot":"saveScene")}</button>
+        <button className={shot?"primary primary-button":"primary"} disabled={!valid||saving||(!editor.dirty&&!needsSceneReview)}
+          onClick={()=>void save()}>{t(shot?"saveShot":needsSceneReview?"confirmSceneReview":"saveScene")}</button>
       </footer>
     </fieldset>
     {shot && expanded && <Dialog label={t("shotDocument")} onClose={()=>setExpanded(false)}>

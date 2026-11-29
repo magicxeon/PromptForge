@@ -60,6 +60,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
   const buttons=useRef(new Map<string,HTMLButtonElement>());
   const close=()=>{const id=edit;setEdit(null);requestAnimationFrame(()=>buttons.current.get(id||"")?.focus());};
   const needsProposal = !shots.length || pending;
+  const reviewScene = Boolean(scene.sourceChapterRevisionId && scene.sourceChapterRevisionId !== project.activeChapterVersionId);
   const opening = scene.productionPlan?.establishingSuggestion?.trim();
   const hasEstablishingShot = shots.some(item=>item.productionPlan?.kind==="establishing");
   const openingLock = useRef(false);
@@ -77,8 +78,8 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
       });
     } finally {openingLock.current=false;}
   }
-  const propose = <button className={needsProposal ? "primary-button" : undefined} onClick={()=>void requestShots()}>
-    <Sparkles size={15} aria-hidden/>{t(pending?"reviewShots":"proposeShots")}
+  const propose = <button className={needsProposal ? "primary-button" : undefined} onClick={()=>{if(reviewScene && !pending)setEdit("scene");else void requestShots();}}>
+    {reviewScene && !pending ? <Pencil size={15} aria-hidden/> : <Sparkles size={15} aria-hidden/>}{t(pending?"reviewShots":reviewScene?"reviewSceneBeforeShots":"proposeShots")}
   </button>;
   const add = <button className={needsProposal ? undefined : "primary-button"} onClick={()=>void run(async()=>{
     const result = await createCinematicManualShot(project.id,scene.id,project.version,crypto.randomUUID());
@@ -117,7 +118,7 @@ export function ScenePanel({project,scene,index,run,back,pending,requestShots,sh
       <h4>{t("stage.plan.suggestion")}</h4><p>{opening}</p>
       <button type="button" onClick={()=>void acceptOpening()}><Plus size={15} aria-hidden/>{t("stage.plan.acceptOpening")}</button>
     </section>}
-    {scene.sourceChapterRevisionId&&scene.sourceChapterRevisionId!==project.activeChapterVersionId && <p role="status">{t("sourceChanged")}</p>}
+    {reviewScene && <p role="status">{t("sceneReviewHint")}</p>}
     {stage==="staging"?<>
       <SceneStage project={project} scene={scene} run={run} aspectRatio={aspectRatio} editTreatment={()=>setEdit("scene")} error={error}/>
       <StoryPromptStatus project={project} scene={scene}/>
