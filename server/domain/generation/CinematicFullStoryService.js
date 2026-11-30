@@ -46,12 +46,12 @@ export class CinematicFullStoryService {
     return Object.fromEntries(Object.keys(briefSuggestionChoices).map(key => [key,result[key]]));
   }
 
-  async translateStoryPrompt(text, cues, settings, findings, sceneContext, narrative, scope = 'shot', sceneImages = []) {
+  async translateStoryPrompt(text, cues, settings, findings, sceneContext, narrative, scope = 'shot', sceneImages = [], maximumCharacters) {
     const spokenLanguage = storySpokenLanguage(settings);
     const {slots,render} = planStoryPromptLanguage(text,cues,findings,sceneContext?.sequenceFormat === 'director-brief',spokenLanguage);
     const policy = this.#policy(settings,"shots",{text,narrative,sceneContext}, scope === 'sequence' ? 'merge_shot_prompt' : 'shots');
     const result = await this.providerFactory(policy).translateStoryPrompt({
-      slots, spokenLanguage, narrative, sceneImage:sceneImages.length ? sceneImages : undefined, editorialInstructions:policy.skillContext?.editorialInstructions,
+      slots, spokenLanguage, narrative, maximumCharacters, sceneImage:sceneImages.length ? sceneImages : undefined, editorialInstructions:policy.skillContext?.editorialInstructions,
       sceneContext:sceneContext && {...sceneContext, projectDirection:settings?.direction},
       model:policy.model, reasoningEffort:policy.reasoningEffort,
       maxOutputTokens:policy.maxOutputTokens, timeoutMs:policy.longFormTimeoutMs || policy.timeoutMs

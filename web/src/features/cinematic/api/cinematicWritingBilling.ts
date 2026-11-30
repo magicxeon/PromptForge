@@ -98,7 +98,7 @@ export async function withCinematicWritingQuote<T>({ projectId, operation, input
       saved = fingerprint ? readCinematicWritingReceipts(actorId).find(item => item.projectId === projectId
         && item.operation === operation && item.sceneId === (sceneId || null) && item.assignmentId === (assignmentId || null)) : undefined;
     } catch { throw billingError('storageUnavailable'); }
-    async function recover(id: string, expectedFingerprint: string | null): Promise<{ result: T } | { quote: CinematicWritingQuote }> {
+    async function recover(id: string, expectedFingerprint: string | null, requestError?: unknown): Promise<{ result: T } | { quote: CinematicWritingQuote }> {
       assertActor();
       const receipt = await getCinematicWritingOperation(projectId, id, resultSchema ?? z.unknown());
       assertActor();
@@ -128,6 +128,11 @@ export async function withCinematicWritingQuote<T>({ projectId, operation, input
         if (receipt.billingStatus === 'paid') await notifySettled(id, 'failed');
         assertActor();
         removeCinematicWritingReceipt(actorId, id);
+        if (operation === 'shots' && expectedFingerprint === fingerprint && requestError instanceof ApiError
+          && requestError.status === 429 && requestError.code === receipt.errorCode
+          && ['cinematic_prompt_translation_provider_error', 'cinematic_prompt_refinement_provider_error'].includes(requestError.code)) {
+          throw requestError;
+        }
         if (operation === 'shots' && expectedFingerprint === fingerprint
           && receipt.errorCode === 'cinematic_prompt_refinement_invalid') {
           throw new ApiError({
@@ -186,7 +191,7 @@ export async function withCinematicWritingQuote<T>({ projectId, operation, input
         removeCinematicWritingReceipt(actorId, quote.id);
         throw error;
       }
-      const recovered = await recover(quote.id, fingerprint);
+      const recovered = await recover(quote.id, fingerprint, error);
       if ('result' in recovered) return recovered.result;
       if (error instanceof ApiError && error.code === 'enhancement_stale') {
         removeCinematicWritingReceipt(actorId, quote.id);

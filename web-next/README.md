@@ -8,9 +8,16 @@ npm.cmd run dev:web-next
 
 Open **http://localhost:6502** (or http://127.0.0.1:6502). On Windows you can also
 double-click `scripts/start-web-next.bat` (the old `web-next/start-dev.bat` forwards to it).
-The Windows BAT restarts the existing local API on port 6500 when it belongs to this
-workspace's API launcher. Run it after active jobs finish. Root `npm.cmd run dev:web-next`
-reuses a healthy API by default. Both start an API when the port is free and clear
+The BAT without arguments and `npm.cmd run dev:web-next` reuse a healthy API by default.
+To restart the workspace's local API on port 6500 and start Web Next again, run this
+command from the repository root after active jobs finish:
+
+```powershell
+scripts\start-web-next.bat --restart-api
+```
+
+On Windows, `--restart-api` backs up server data before starting the API again.
+The launcher starts an API when the port is free and clears
 port 6502 only when the listener belongs to this workspace's Vite. They wait for both
 `/api/health` and `/api/auth/config` before starting Vite, failing visibly instead of
 opening a frontend with a refused proxy connection. API startup logs are written to the

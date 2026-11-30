@@ -40,6 +40,20 @@ describe('Cinematic writing authorization', () => {
     expect(await withCinematicWritingQuote({ projectId: 'p', operation: 'chapters', input: {} }, execute)).toEqual({ billingStatus: 'paid', story: 'Delivered' });
     expect(execute).toHaveBeenCalledOnce(); expect(state.request).toHaveBeenCalledOnce(); expect(onSettled).toHaveBeenCalledOnce();
   });
+  it.each(['failed', 'dispatching'])('reports a prompt rate limit only after checking its receipt (%s)', async status => {
+    const onSettled = vi.fn();
+    unregister = registerCinematicWritingConsent(async () => true, { onSettled });
+    const shotQuote = {...quote(), operation:'shots'};
+    const error = new ApiError({status:429,code:'cinematic_prompt_translation_provider_error',
+      message:'OpenAI API rate limit reached.',details:{reason:'rate_limit',retryAfterSeconds:12}});
+    state.request.mockResolvedValueOnce(shotQuote).mockResolvedValueOnce({...shotQuote,status,errorCode:error.code});
+    const execute = vi.fn().mockRejectedValue(error);
+    const request = withCinematicWritingQuote({projectId:'p',operation:'shots',input:{template:'still'}},execute);
+    if (status === 'failed') await expect(request).rejects.toBe(error);
+    else await expect(request).rejects.toThrow('pending');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(state.request).toHaveBeenCalledTimes(2);
+  });
   it('does not invalidate on free Full Story or cancelled paid consent', async () => {
     const onSettled = vi.fn();
     unregister = registerCinematicWritingConsent(async () => false, { onSettled });

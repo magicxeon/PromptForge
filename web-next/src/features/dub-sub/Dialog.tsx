@@ -42,6 +42,7 @@ export function Dialog({
         }
       }}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();

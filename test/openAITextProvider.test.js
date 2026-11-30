@@ -2,6 +2,31 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OpenAITextProvider } from '../server/providers/OpenAITextProvider.js';
 
+test('First Frame drafting exposes safe OpenAI 429 recovery details', async () => {
+  for (const [code, reason, seconds] of [
+    ['insufficient_quota', 'quota', undefined],
+    ['rate_limit_exceeded', 'rate_limit', 12],
+    ['unrecognized', 'unknown_limit', undefined],
+  ]) {
+    const provider = new OpenAITextProvider('fixture-key', {
+      fetchImpl: async () => new Response(JSON.stringify({error:{code, message:'private scene details'}}), {
+        status: 429, headers: {'Retry-After':'12'},
+      }),
+    });
+    await assert.rejects(provider.translateStoryPrompt({
+      slots:[{id:0, role:'direction', source:'At the inn'}], maximumCharacters:5000,
+      sceneImage:[{mimeType:'image/jpeg', data:'fixture'}], timeoutMs:1000,
+    }), error => {
+      assert.equal(error.statusCode, 429);
+      assert.equal(error.code, 'cinematic_prompt_translation_provider_error');
+      assert.equal(error.details.reason, reason);
+      assert.equal(error.details.retryAfterSeconds, seconds);
+      assert.doesNotMatch(error.message, /private scene details/);
+      return true;
+    });
+  }
+});
+
 test('prompt translation requires exactly the supplied slot keys in the provider schema', async () => {
   const provider = new OpenAITextProvider('fixture-key');
   const images = [{mimeType:'image/jpeg',data:'fixture'}];
@@ -36,11 +61,16 @@ test('approved opening frame is inspected for Flow drafting and final review', a
   const sceneImage = [{mimeType:'image/jpeg',data:'fixture-opening'}];
   const narrative = {openingFrameImage:{inputImageNumber:1,referenceNumber:3}};
   const capture = [];
+  const reviewNotes = [
+    {source:'reference_image',message:'Check screen direction.'},
+    {source:'editorial_guidance',message:'The late Ayutthaya example conflicts with the Chinese setting and Mandarin dialogue.'},
+    {source:'approved_shot',message:'The cut interrupts the approved spoken line.'}
+  ];
   provider.requestStructured = async request => {
     capture.push(request);
     const result = request.schemaName === 'cinematic_prompt_refinement'
-      ? {edits:[],reviewNotes:['Check screen direction.']}
-      : {translations:{slot_0:'At the inn.'},reviewNotes:['Check screen direction.']};
+      ? {edits:[],reviewNotes}
+      : {translations:{slot_0:'At the inn.'},reviewNotes};
     return {output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]};
   };
   const draft = await provider.translateStoryPrompt({slots:[{id:0,role:'direction',source:'ที่โรงเตี๊ยม'}],narrative,sceneImage});
@@ -48,8 +78,10 @@ test('approved opening frame is inspected for Flow drafting and final review', a
   for (const request of capture) {
     assert.deepEqual(request.sceneImage,sceneImage);
     assert.match(request.instructions,/Inspect the actual approved opening frame/);
+    assert.match(request.instructions,/Discard incompatible illustrative material silently/);
     assert.ok(request.schema.required.includes('reviewNotes'));
   }
+  assert.deepEqual(draft.reviewNotes,['Check screen direction.','The cut interrupts the approved spoken line.']);
   assert.deepEqual(draft.reviewNotes,review.reviewNotes);
 });
 

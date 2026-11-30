@@ -162,6 +162,30 @@ test('Canon review batches saved manuscripts and rejects a changed source before
   await assert.rejects(review(report.reviewVersion),{code:'cinematic_canon_no_changes'});
 });
 
+test('first-frame prompt budget is enforced separately from video', async t => {
+  const {service,project}=await fixture(t);
+  const {scene,project:withScene}=await service.createManualScene(project.id,{
+    expectedVersion:project.version,idempotencyKey:'budget-scene'
+  },actor);
+  const {shot,project:withShot}=await service.createManualShot(project.id,scene.id,{
+    expectedVersion:withScene.version,idempotencyKey:'budget-shot'
+  },actor);
+  const ids=[project.id,scene.id,shot.id];
+  const still=await service.prepareShotWriter(...ids,actor,{storyPrompt:true,template:'still'});
+  const video=await service.prepareShotWriter(...ids,actor,{storyPrompt:true,template:'seedance'});
+  assert.equal(still.maximumPromptCharacters,5000);
+  assert.equal(video.maximumPromptCharacters,18000);
+  assert.doesNotMatch(still.storyPacket.text,/\[WRITING DIRECTION\]/);
+  const save = length => service.updateShotDocument(...ids,{
+    expectedVersion:withShot.version,expectedShotVersion:shot.version,
+    promptOnly:true,storyTemplate:'still',
+    storyPrompt:{sourceFingerprint:still.storyPacket.sourceFingerprint,text:'x'.repeat(length)}
+  },actor);
+  await assert.rejects(save(5001), {code:'cinematic_video_prompt_invalid'});
+  const saved = await save(5000);
+  assert.equal(saved.shot.storyPromptVariants.still.text.length,5000);
+});
+
 test('shot art stays in review until accepted and updates just its shot in single and merged prompts', async t => {
   const {default:catalog}=await import('../server/config/cinematic/story-direction.v1.json',{with:{type:'json'}});
   const {service,project,repository}=await fixture(t,{fullStoryService:{

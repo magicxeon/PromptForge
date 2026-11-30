@@ -1145,6 +1145,7 @@ export class CinematicApplicationService {
 
   async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext,selectedShotPrompts,references = []) {
     const context = scenePromptContext(scene,shots,input.language);
+    const maximumCharacters = input.template === 'still' ? cinematicWorkflowPolicy.authoring.firstFramePromptMaximumCharacters : undefined;
     const episode = await this.episodeWritingContext(project,actorContext);
     const narrative = { ...episode, currentChapter: project.chapterStory || null,
       ...(selectedShotPrompts && {selectedShotPrompts}),
@@ -1186,7 +1187,7 @@ export class CinematicApplicationService {
       }
       await beforeDispatch?.();
       return this.fullStoryService.refineStoryPrompt(input.refineDraft,source,writingSettings,{
-        ...context,narrative,template:input.template, scope:shots.length > 1 ? 'sequence' : 'shot'
+        ...context,narrative,template:input.template,maximumCharacters, scope:shots.length > 1 ? 'sequence' : 'shot'
       },sceneImages);
     }
     const locations = sceneEnvironmentSources(scene);
@@ -1201,7 +1202,7 @@ export class CinematicApplicationService {
     }
     await beforeDispatch?.();
     return this.fullStoryService.translateStoryPrompt(source,cues,writingSettings,findings,
-      input.template === 'seedance' ? context : undefined,narrative,shots.length > 1 ? 'sequence' : 'shot',sceneImages);
+      input.template === 'seedance' ? context : undefined,narrative,shots.length > 1 ? 'sequence' : 'shot',sceneImages,maximumCharacters);
   }
 
   async proposeShots(projectId, sceneId, input, actorContext, { beforeDispatch } = {}) {
@@ -1464,7 +1465,8 @@ export class CinematicApplicationService {
       projectVideoDirection: projectVideoDirection(project),
       overrideStale: Boolean(shot.videoPromptOverride && shot.videoPromptOverride.sourceFingerprint !== sourceFingerprint),
       dialogue: prepared.dialogue, timing: prepared.timing,
-      maximumPromptCharacters: cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters,
+      maximumPromptCharacters: template === 'still' ? cinematicWorkflowPolicy.authoring.firstFramePromptMaximumCharacters :
+        cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters,
       ...(packet ? {storyPacket: packet} : {}),
       ...(storyPrompt ? { storyPrompt: compileStoryShotPrompt(project, scene, shot, shotDocument, prepared.creatorPrompt,
         writingSkills) } : {}) };
@@ -1578,7 +1580,7 @@ export class CinematicApplicationService {
           if (!packet.ready || input.storyPrompt?.sourceFingerprint !== packet.sourceFingerprint) {
             throw new CinematicError('cinematic_video_prompt_source_changed', 'Refresh and review the shot and its references.', 409);
           }
-          const saved = validatedShotPrompt(input.storyPrompt);
+          const saved = validatedShotPrompt(input.storyPrompt, input.storyTemplate);
           const previous = shot.storyPromptVariants?.[input.storyTemplate];
           if (!saved.provenance && previous?.provenance) saved.provenance = previous.provenance;
           if (previous?.text !== saved.text || previous?.sourceFingerprint !== saved.sourceFingerprint || !previous?.references

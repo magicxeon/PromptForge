@@ -170,7 +170,8 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
       SUBJECT: joined(sections.opening || shot.continuityEntry || shot.visibleMoment || shot.blocking || sections.scene?.split('\n')[0],
         people.filter(p => p.visible).map(p => p.person.displayName).join(', ')) || scene.synopsis || shot.title,
       CAMERA: joined(camera, shot.cameraDirectionNotes) || 'Keep the focal subject clear and leave space for the intended movement.',
-      LIGHT: light, 'MATERIAL AND CONTACT': templates.still.material, PRESERVE: storyReferenceText(references), AVOID: templates.still.avoid
+      LIGHT: joined(light, direction.visualStyle && storyVisualStyle(project.writingSettings).instruction),
+      'MATERIAL AND CONTACT': templates.still.material, PRESERVE: storyReferenceText(references), AVOID: templates.still.avoid
     };
     prompt = [storyVisualTarget(references), templates.still.opening, aspect, ...templates.still.sections.map(title => block(title, fields[title]))];
   } else {
@@ -204,7 +205,7 @@ export function compileStoryPromptPacket(project, scene, shot, prepared, kind, s
       start && `Starting state: ${start}`, ...templates.video.sections.map(title => block(title, fields[title])),
       projectVideoDirection(project)];
   }
-  const rendered = [...prompt, kind !== 'seedance' && skillInstructions.length && block('WRITING DIRECTION', skillInstructions.join('\n'))].filter(Boolean).join('\n\n');
+  const rendered = [...prompt, kind === 'flow' && skillInstructions.length && block('WRITING DIRECTION', skillInstructions.join('\n'))].filter(Boolean).join('\n\n');
   const text = kind === 'still' ? rendered : withStoryVideoReferenceNote(formatStoryPromptWholeSeconds(rendered));
   const context = kind === 'seedance' ? [scene.entryState,scene.objective,scene.exitState,scene.synopsis,scene.lighting,scene.audioIntent] : undefined;
   const sourceFingerprint = createHash('sha256').update(JSON.stringify(['english-directions-v1', storySpokenLanguage(project.writingSettings), kind, text, references.map(r => r.assetId), scene.artDirection, shot.artDirection, ...(context ? [context] : [])])).digest('hex');

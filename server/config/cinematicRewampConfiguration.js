@@ -47,6 +47,7 @@ export function validateCinematicWorkflowPolicy(value) {
     || !integerBetween(authoring?.shotProposalHistoryLimit, 1, 50)
     || !integerBetween(authoring?.shotDocumentMaximumCharacters, 1000, 50000)
     || !integerBetween(authoring?.videoPromptMaximumCharacters, 1000, 50000)
+    || !integerBetween(authoring?.firstFramePromptMaximumCharacters, 1000, 50000)
     || typeof authoring?.storyPlanningRequiresFinalLooks !== 'boolean'
     || typeof authoring?.recommendFirstFrame !== 'boolean'
     || typeof authoring?.defaultAudioEnabled !== 'boolean') invalid('Invalid Cinematic authoring defaults.');

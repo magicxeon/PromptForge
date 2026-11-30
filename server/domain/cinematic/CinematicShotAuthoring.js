@@ -175,9 +175,11 @@ export function writeShotPromptOverride(shot, value) {
   shot.videoPromptOverride = value === null ? null : validatedShotPrompt(value);
 }
 
-export function validatedShotPrompt(value) {
+export function validatedShotPrompt(value, template) {
+  const {firstFramePromptMaximumCharacters, videoPromptMaximumCharacters} = cinematicWorkflowPolicy.authoring;
+  const limit = template === 'still' ? firstFramePromptMaximumCharacters : videoPromptMaximumCharacters;
   if (typeof value?.text !== 'string' || !value.text.trim()
-    || value.text.length > cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters
+    || value.text.length > limit
     || !/^[a-f0-9]{64}$/.test(value.sourceFingerprint || '')) {
     fail('cinematic_video_prompt_invalid', 'Video Prompt or its source revision is invalid.');
   }

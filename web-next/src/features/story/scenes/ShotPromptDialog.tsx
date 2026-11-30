@@ -1,5 +1,5 @@
 import {StoryWarnings} from "../StoryWarnings";
-import {useRef, useState} from "react";
+import {useLayoutEffect, useRef, useState} from "react";
 import {formatStoryPromptWholeSeconds,inspectStoryPromptDraft} from "../../../../../server/domain/cinematic/StoryPromptFormatting.js";
 import {Copy, Image as ImageIcon, Images, Maximize2, Minimize2, Upload, X} from "lucide-react";
 import {useQuery} from "@tanstack/react-query";
@@ -59,6 +59,13 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
   const [artChanged,setArtChanged] = useState(false);
   const [artDirty,setArtDirty] = useState(false);
   const expandButton = useRef<HTMLButtonElement>(null);
+  const promptHeading = useRef<HTMLLabelElement>(null);
+  const focusOpeningPrompt = useRef(false);
+  useLayoutEffect(() => {
+    if (format !== "still" || !focusOpeningPrompt.current) return;
+    focusOpeningPrompt.current = false;
+    promptHeading.current?.focus();
+  }, [format]);
   const blocker = useBlocker(text !== savedText || artDirty || preparing);
   const current = useQuery({
     queryKey:["story-shot-attachments",identityScope,project.id,project.version,scene.id,shot.id,format],
@@ -66,6 +73,8 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
     enabled:format !== "legacy", refetchOnWindowFocus:false, retry:false
   });
   const packet = prepared?.storyPacket || current.data?.storyPacket;
+  const maximumCharacters = prepared?.maximumPromptCharacters ?? current.data?.maximumPromptCharacters;
+  const firstFrameTooLong = format === "still" && maximumCharacters !== undefined && text.length > maximumCharacters;
   const missingCharacters = packet?.missingCharacters ?? [];
   const savedVariant = format === "legacy" ? undefined : shot.storyPromptVariants?.[format];
   const outdated = !prepared && Boolean(savedVariant && packet && savedVariant.sourceFingerprint !== packet.sourceFingerprint);
@@ -95,6 +104,7 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
   const stale = project.version !== sourceVersion;
   const needsFrame = format === "flow" && !shot.approvedStoryboardSource;
   function selectFormat(next: Format) {
+    focusOpeningPrompt.current = next === "still";
     setFormat(next);
     const nextText = (next === "legacy" ? shot.videoPromptOverride : shot.storyPromptVariants?.[next])?.text || "";
     setText(next === "still" ? nextText : formatStoryPromptWholeSeconds(nextText));
@@ -189,6 +199,17 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
     setExpanded(!expanded);
     expandButton.current?.focus({preventScroll:true});
   }
+  const frameSelection = <div className="story-actions">
+    <input type="file" hidden ref={uploadInput} accept={stagingConfig.imageTypes.join(",")} onChange={event=>{
+      const file=event.currentTarget.files?.[0];
+      event.currentTarget.value="";
+      if(file) void chooseFrame(file);
+    }}/>
+    <button type="button" disabled={saving || preparing || artDirty || stale || text!==savedText}
+      onClick={()=>uploadInput.current?.click()}>{saving ? <ProcessingSpinner/> : <Upload size={16} aria-hidden="true"/>}{label("uploadFrame")}</button>
+    <button type="button" disabled={saving || preparing || artDirty || text!==savedText || stale}
+      onClick={() => setPicker(true)}><Images size={16} aria-hidden="true"/>{label(shot.approvedStoryboardSource ? "replaceFrame" : "chooseFrame")}</button>
+  </div>;
   return <Dialog label={t("shotPrompt")} onClose={expanded ? toggleExpanded : requestClose}>
     <div className="story-dialog story-prompt-dialog" data-expanded={expanded}>
       <header className="story-prompt-heading">
@@ -229,25 +250,12 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
         run={run} disabled={preparing || saving || text!==savedText || artDirty || stale}
         onSaved={version=>{setSourceVersion(version);setPrepared(undefined);setCopied(false);setLocalError("");}}/>}
       </div>
-      {format!=="legacy" && <section className="story-opening-frame-actions">
+      {(format==="flow" || format==="seedance") && <section className="story-opening-frame-actions">
         <h4><ImageIcon size={18} aria-hidden="true"/> {label("still")}</h4>
-        {format==="still" && <p>{label("externalFrameHelp")}</p>}
-        {format==="still" && shot.approvedStoryboardSource?.imageUrl &&
-          <figure className="story-opening-current"><MediaImage src={shot.approvedStoryboardSource.imageUrl} alt={t("openingFrame.current")}/><figcaption>{t("openingFrame.current")}</figcaption></figure>}
         {needsFrame && <p>{label("needFrame")}</p>}
-        <div className="story-actions">
-          {format!=="still" && <button disabled={saving || preparing || artDirty}
-            onClick={()=>requestFormat("still")}>{label("framePrompt")}</button>}
-          <input type="file" hidden ref={uploadInput} accept={stagingConfig.imageTypes.join(",")} onChange={event=>{
-            const file=event.currentTarget.files?.[0];
-            event.currentTarget.value="";
-            if(file) void chooseFrame(file);
-          }}/>
-          <button disabled={saving || preparing || artDirty || stale || text!==savedText}
-            onClick={()=>uploadInput.current?.click()}>{saving ? <ProcessingSpinner/> : <Upload size={16} aria-hidden="true"/>}{label("uploadFrame")}</button>
-          <button disabled={saving || preparing || artDirty || text!==savedText || stale}
-            onClick={() => setPicker(true)}><Images size={16} aria-hidden="true"/>{label(shot.approvedStoryboardSource ? "replaceFrame" : "chooseFrame")}</button>
-        </div>
+        <button type="button" disabled={saving || preparing || artDirty}
+          onClick={()=>requestFormat("still")}>{label("framePrompt")}</button>
+        {frameSelection}
       </section>}
       </section>
       <div className="story-text-pane">
@@ -269,24 +277,34 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
         ...(prepared?.storyPacket?.reviewNotes ?? []),
         ...(format==="seedance" && text && listedRefs ? inspectStoryPromptDraft(text,listedRefs,shot.durationMs,reviewBase)
           .map(issue=>label(issue.key,{value:issue.value})) : [])]}/>
-      <div className="story-prompt-text-heading"><label htmlFor="shot-prompt-text">{t("promptText")}</label>
+      <div className="story-prompt-text-heading"><label ref={promptHeading} tabIndex={-1} htmlFor="shot-prompt-text">{t("promptText")}</label>
         <button ref={expandButton} onClick={toggleExpanded} aria-expanded={expanded}>
           {expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>} {label(expanded ? "shrink" : "expand")}</button></div>
       {(text || prepared) ? <textarea id="shot-prompt-text" rows={10} readOnly={!prepared || saving || stale || artDirty}
         value={text} onChange={event => {setText(event.target.value); setCopied(false);}}/> : <p>{label("emptyPrompt")}</p>}
-      {prepared && text.length > prepared.maximumPromptCharacters && <p role="alert">{t("promptTooLong", {max: prepared.maximumPromptCharacters})}</p>}
+      {format === "still" && maximumCharacters !== undefined &&
+        <small>{label("framePromptCharacters", {count: text.length, max: maximumCharacters})}</small>}
+      {(firstFrameTooLong || prepared && text.length > prepared.maximumPromptCharacters) &&
+        <p role="alert">{t("promptTooLong", {max: maximumCharacters})}</p>}
       <footer className="story-actions">
         {savedText && !prepared && !stale && <button disabled={preparing} onClick={() => void prepare(false)}>{t("editSavedPrompt")}</button>}
         <button disabled={preparing || saving || artDirty || stale || needsFrame || !!missingCharacters.length || Boolean(prepared)} onClick={() => void prepare()}>
-          {preparing && <ProcessingSpinner/>}{artChanged ? label("rebuildArt") : savedText ? t("regeneratePrompt") : t("generatePrompt")}
+          {preparing && <ProcessingSpinner/>}{artChanged ? label("rebuildArt") : savedText ? t("regeneratePrompt") : format === "still" ? label("buildFramePrompt") : t("generatePrompt")}
         </button>
-        <button type="button" className="story-copy" disabled={referenceImages.pending || !text.trim() || !!missingCharacters.length || outdated || stale || (format!=="legacy" && !packet)} onClick={async () => {
+        <button type="button" className="story-copy" disabled={firstFrameTooLong || referenceImages.pending || !text.trim() || !!missingCharacters.length || outdated || stale || (format!=="legacy" && !packet)} onClick={async () => {
           try { await navigator.clipboard.writeText(text); setCopied(true); }
           catch { setLocalError(label("copyFailed")); }
         }}><Copy size={16}/>{label(copied ? "copied" : "copy")}</button>
         <button className="primary" disabled={referenceImages.pending || !prepared || preparing || saving || artDirty || stale || !text.trim() || text.length > prepared.maximumPromptCharacters}
           onClick={() => void save()}>{t("savePrompt")}</button>
       </footer>
+      {format==="still" && <section className="story-opening-frame-actions">
+        <h4><ImageIcon size={18} aria-hidden="true"/> {label("still")}</h4>
+        <p>{label("externalFrameHelp")}</p>
+        {shot.approvedStoryboardSource?.imageUrl &&
+          <figure className="story-opening-current"><MediaImage src={shot.approvedStoryboardSource.imageUrl} alt={t("openingFrame.current")}/><figcaption>{t("openingFrame.current")}</figcaption></figure>}
+        {frameSelection}
+      </section>}
       </div></div>
     </div>
     <StoryPromptReviewDialog {...review}/>
