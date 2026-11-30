@@ -46,6 +46,12 @@ export function estimateCinematicWriting(policy, { model, operation, inputBytes,
 }
 
 export function normalizeWritingUsage(usage) {
+  if (Number.isInteger(usage?.total_input_tokens) && Number.isInteger(usage?.total_output_tokens)) {
+    const reasoning = usage.total_thought_tokens ?? 0;
+    usage = { input_tokens: usage.total_input_tokens, output_tokens: usage.total_output_tokens + reasoning,
+      input_tokens_details: { cached_tokens: usage.total_cached_tokens ?? 0 },
+      output_tokens_details: { reasoning_tokens: reasoning } };
+  }
   if (!usage || !Number.isInteger(usage.input_tokens) || usage.input_tokens < 0
     || !Number.isInteger(usage.output_tokens) || usage.output_tokens < 0) return null;
   const cached = usage.input_tokens_details?.cached_tokens ?? 0;

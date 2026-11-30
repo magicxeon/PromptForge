@@ -48,6 +48,7 @@
     "sceneProposalHistoryLimit": 10,
     "generatedShotMaximumPerScene": 20,
     "sceneLooksheetForWriting": {"maximumSourceBytes":12582912,"maximumPixels":40000000,"maximumSide":1280,"jpegQuality":82},
+    "firstFrameAnalysis": {"maximumImageBytes":327680,"maximumBase64Bytes":819200,"maximumSide":1152,"jpegProfiles":[[1,80],[1,70],[0.85,66],[0.7,62],[0.6,55]]},
     "shotProposalHistoryLimit": 10,
     "shotDocumentMaximumCharacters": 12000,
     "videoPromptMaximumCharacters": 18000,

@@ -152,6 +152,7 @@
   "writingSettings": "Writing AI",
   "settingsScope": "These settings apply to AI writing in every chapter of this project.",
   "writingModel": "Writing model",
+  "writingLockedModel": "Canon review, writing from the source manuscript, and merged shot prompts use GPT-6.2 Astra · Medium.",
   "writingDefaultModel": "System default ({{model}})",
   "useDefaultModel": "System default",
   "writingSkills": "Writing skills",

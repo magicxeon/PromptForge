@@ -22,7 +22,7 @@ Whole-story cast review uses the existing Cinematic Writing `characters` operati
 
 Scene staging keeps location-labelled alternatives on the scene and resolves its active setting through the existing environment approval contract. The shot reference mapping consumes that selection.
 
-The Story direction catalog also owns the spoken-language selector. Explicit prompt builds use the existing Cinematic shots writing operation and the selected project writer. [Story prompt language](../../server/domain/cinematic/StoryPromptLanguage.js) separates dialogue from English directions and reassembles the template. Opening an existing draft uses read-only writer preparation.
+The Story direction catalog also owns the spoken-language selector. Explicit prompt builds use the existing Cinematic shots writing operation. [Story writing settings](../../server/config/storyWritingSettings.js) resolve the provider and model for quotes and dispatch from the project catalog and server-side Astra locks. The Gemini writer uses the existing Gemini Interactions transport and shares the Structured Output instructions and schemas with the OpenAI writer. [Story prompt language](../../server/domain/cinematic/StoryPromptLanguage.js) separates dialogue from English directions and reassembles the template. Opening an existing draft uses read-only writer preparation.
 
 [Merged video prompts](../../server/domain/cinematic/CinematicMergedStoryPrompt.js) combine saved prompts for the selected destination on one scene timeline. The shots writing operation also handles time-scoped revisions. The existing scene PATCH saves the reviewed text and ordered source snapshots under `scene.mergedPrompts`. The project read identifies changed or removed source shots.
 

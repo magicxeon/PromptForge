@@ -49,7 +49,7 @@ export class CinematicStoryboardAssetService {
     return { ...binding, referenceValue: asset.publicUrl };
   }
 
-  async sceneImageForShotPlanning(value, actorContext) {
+  async sceneImageForShotPlanning(value, actorContext, byteBudget) {
     const limits = cinematicWorkflowPolicy.authoring.sceneLooksheetForWriting;
     const approved = await this.#sceneAsset(value, actorContext);
     if (!approved) throw sourceError('cinematic_scene_source_unavailable','Review the approved Scene image.',409);
@@ -60,9 +60,17 @@ export class CinematicStoryboardAssetService {
       const input = sharp(content.bytes,{limitInputPixels:limits.maximumPixels,failOn:'error'});
       const metadata = await input.metadata();
       if (!['png','jpeg','webp'].includes(metadata.format)) throw new Error();
-      const preview = await input.rotate().resize({width:limits.maximumSide,height:limits.maximumSide,fit:'inside',withoutEnlargement:true})
-        .flatten({background:'#ffffff'}).jpeg({quality:limits.jpegQuality}).toBuffer();
-      return {mimeType:'image/jpeg',data:preview.toString('base64')};
+      const policy = cinematicWorkflowPolicy.authoring.firstFrameAnalysis;
+      const profiles = byteBudget === undefined ? [[1,limits.jpegQuality]] : policy.jpegProfiles;
+      for (const [scale,quality] of profiles) {
+        const side = Math.round(scale * (byteBudget === undefined ? limits.maximumSide : policy.maximumSide));
+        const preview = await input.clone().rotate().resize({width:side,height:side,fit:'inside',withoutEnlargement:true})
+          .flatten({background:'#ffffff'}).jpeg({quality}).toBuffer();
+        if (byteBudget === undefined || preview.length <= byteBudget) {
+          return {mimeType:'image/jpeg',data:preview.toString('base64')};
+        }
+      }
+      throw new Error('Analysis image exceeds transfer budget');
     } catch {
       throw sourceError('cinematic_scene_source_unavailable','The approved Scene image could not be read for Shot planning.',409);
     }

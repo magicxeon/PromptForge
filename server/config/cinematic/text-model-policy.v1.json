@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
+  "modelAliases": { "gpt-5.6-terra": "gpt-6.1-terra" },
   "continuityWriting": {
     "model": "gpt-6.2-astra",
-    "minimumReasoningEffort": "medium",
-    "operations": ["full_story", "chapter_outline", "chapters", "scenes", "merge_shot_prompt"]
+    "reasoningEffort": "medium",
+    "operations": ["full_story", "chapters", "merge_shot_prompt"]
   },
   "enhancement": {
     "model": "gpt-6.2-sol",

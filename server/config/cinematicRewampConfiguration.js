@@ -29,6 +29,13 @@ export function validateCinematicWorkflowPolicy(value) {
     invalid('Invalid Cinematic Project creation policy.');
   }
   const authoring = value.authoring;
+  const analysis = authoring?.firstFrameAnalysis;
+  if (![analysis?.maximumImageBytes, analysis?.maximumBase64Bytes, analysis?.maximumSide]
+    .every(n => Number.isSafeInteger(n) && n > 0)
+    || !Array.isArray(analysis.jpegProfiles) || !analysis.jpegProfiles.length
+    || !analysis.jpegProfiles.every(profile => Array.isArray(profile) && profile.length === 2
+      && Number.isFinite(profile[0]) && profile[0] > 0 && profile[0] <= 1
+      && integerBetween(profile[1], 1, 100))) invalid('Invalid first-frame analysis image policy.');
   if (!integerBetween(authoring?.continuityExcerptCharacters, 200, 6000)
     || !integerBetween(authoring?.continuityHistoryDepth, 1, 8)
     || !integerBetween(authoring?.projectVideoDirectionMaximumCharacters, 100, 4000)) invalid('Invalid Cinematic continuity policy.');

@@ -1,11 +1,11 @@
 import crypto from 'crypto';
 import {previousStoryShot,continuityFrameDetail} from './StoryContinuityFrame.js';
-import {resolveWritingPreferences, validateWritingSettings, validateStoryDirection, directionSetup, chapterTargetSeconds, withStorySkillOverride } from '../../config/storyWritingSettings.js';
+import {resolveProjectWritingPolicy, resolveWritingPreferences, validateWritingSettings, validateStoryDirection, directionSetup, chapterTargetSeconds, withStorySkillOverride } from '../../config/storyWritingSettings.js';
 import { cinematicStoryboardPromptComposer } from './CinematicStoryboardPromptComposer.js';
 import { createManualStoryboardScene, normalizeManualStoryboard } from './CinematicManualStoryboard.js';
 import { normalizeStoryboardRenderStyle } from './CinematicStoryboardRenderStyle.js';
 import { sceneEnvironmentContext, sceneEnvironmentSources, shotEnvironmentSource, storeSceneEnvironmentSource, normalizeCinematicSceneReference } from './CinematicSceneEnvironment.js';
-import { continuityWritingOverride, normalizeStoryIntent, storyAuthoringConfiguration } from '../../config/cinematicStoryConfiguration.js';
+import { normalizeStoryIntent, storyAuthoringConfiguration } from '../../config/cinematicStoryConfiguration.js';
 import { cinematicWorkflowPolicy, resolveCinematicRewampExposure } from '../../config/cinematicRewampConfiguration.js';
 import { normalizeCastMode, resolveShotCastIds, resolveShotLookIds } from './CinematicCastCoverage.js';
 import { extractAuthorDirection } from './StoryboardKeyframeContractCompiler.js';
@@ -214,11 +214,15 @@ export class CinematicApplicationService {
         projectId: item.projectId, version: item.version, activeChapterVersionId: item.activeChapterVersionId,
         seasonId: item.seasonId, order: item.order, title: item.title, story: item.storyBrief
       })) : [];
-    const writingPreferences = ['full_story','chapters','chapter_outline','scenes','shots'].includes(operation) && root.writingSettings
-      ? resolveWritingPreferences(withStorySkillOverride(root.writingSettings,input.skillIdsOverride),operation,
+    const usesProjectWriter = ['full_story','chapters','chapter_outline','scenes','shots','characters','environment'].includes(operation);
+    const writingTask = operation === 'characters' ? 'full_story' : operation;
+    const writingPreferences = usesProjectWriter && root.writingSettings
+      ? resolveWritingPreferences(withStorySkillOverride(root.writingSettings,input.skillIdsOverride),writingTask,
         {projectTitle:project.title,fullStory:story?.content,chapterStory:project.chapterStory,scene,instruction:input.instruction}) : null;
-    const modelOperation = operation === 'shots' && input.purpose === 'merge_shot_prompt' ? input.purpose : operation;
-    const model = continuityWritingOverride(modelOperation, policy.reasoningEffort)?.model || writingPreferences?.modelId || policy.model;
+    const modelOperation = (operation === 'shots' && input.purpose === 'merge_shot_prompt'
+      || operation === 'chapters' && input.purpose === 'episode_publication') ? input.purpose : operation;
+    const route = usesProjectWriter ? resolveProjectWritingPolicy(policy, writingPreferences?.modelId, modelOperation) : policy;
+    const { model } = route;
     return { model, maxOutputTokens, callCount, continuationInputBytes, source: {
       projectId, projectVersion: project.version, rootId, rootVersion: root.version,
       title: project.title, settings: project.setup, fullStory: story?.content || '',
@@ -228,7 +232,7 @@ export class CinematicApplicationService {
           objective: item.objective, traits: item.personalityTraits, voice: item.voice })),
       scenes: scene ? [{...scene, mergedPrompts:undefined}] : (project.scenes || []).map(item => ({ id: item.id, title: item.title,
         setting: item.setting, synopsis: item.synopsis, objective: item.objective })),
-      assignment, continuity, characterSources, repairBudget, provider: policy.provider, model, maxOutputTokens,
+      assignment, continuity, characterSources, repairBudget, provider: route.provider, model, maxOutputTokens,
       ...(writingPreferences ? { writingPreferences } : {}),
       ...(sequentialPlan ? { sequentialPlan, continuationInputBytes } : {})
     } };
@@ -553,6 +557,7 @@ export class CinematicApplicationService {
       await beforeDispatch?.();
       const result = await this.fullStoryService.proposeCharacters({
         sources, existingCharacters: root.castAssignments.filter(item => item.active !== false),
+        writingSettings: withStorySkillOverride(root.writingSettings, input.skillIdsOverride),
         selectedCharacterIds: input.selectedCharacterIds
       });
       const latestWorkspace = await this.seriesService.getWorkspace(projectId, actorContext);
@@ -591,7 +596,7 @@ export class CinematicApplicationService {
     const writingSettings = withStorySkillOverride(await this.projectWritingSettings(project, actorContext),input?.skillIdsOverride);
     const setup = {...project.setup,...directionSetup(writingSettings?.direction)};
     return propose({
-      writingSettings: input?.purpose === 'characters' ? undefined : writingSettings,
+      writingSettings,
       projectTitle: project.title,
       storyBrief: project.setup?.storyBrief,
       currentFullStory: active?.content || '',
@@ -1146,8 +1151,13 @@ export class CinematicApplicationService {
   async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext,selectedShotPrompts,references = []) {
     const context = scenePromptContext(scene,shots,input.language);
     const maximumCharacters = input.template === 'still' ? cinematicWorkflowPolicy.authoring.firstFramePromptMaximumCharacters : undefined;
-    const episode = await this.episodeWritingContext(project,actorContext);
-    const narrative = { ...episode, currentChapter: project.chapterStory || null,
+    const still = input.template === 'still';
+    const episode = still ? {
+      location:scene.location, time:scene.time, scene:context.scene,
+      continuity:context.sequence.filter((shot,index,sequence) =>
+        shot.selected || sequence[index+1]?.selected || sequence[index-1]?.selected)
+    } : {...await this.episodeWritingContext(project,actorContext),currentChapter:project.chapterStory || null};
+    const narrative = { ...episode,
       ...(selectedShotPrompts && {selectedShotPrompts}),
       artBrief: {scene:scene.artDirection, shots:shots.map(({id},index) => ({
         shotNumber:index+1, direction:scene.shots.find(shot => shot.id === id)?.artDirection
@@ -1187,13 +1197,17 @@ export class CinematicApplicationService {
       }
       await beforeDispatch?.();
       return this.fullStoryService.refineStoryPrompt(input.refineDraft,source,writingSettings,{
-        ...context,narrative,template:input.template,maximumCharacters, scope:shots.length > 1 ? 'sequence' : 'shot'
+        ...(still ? {reviewLanguage:context.reviewLanguage} : context),narrative,template:input.template,maximumCharacters, scope:shots.length > 1 ? 'sequence' : 'shot'
       },sceneImages);
     }
     const locations = sceneEnvironmentSources(scene);
-    for (const ref of references.filter(ref => ref.role === 'location')) {
+    const locationRefs = references.filter(ref => ref.role === 'location');
+    const budget = cinematicWorkflowPolicy.authoring.firstFrameAnalysis;
+    const imageBytes = still && locationRefs.length ? Math.min(budget.maximumImageBytes,
+      3 * Math.floor(budget.maximumBase64Bytes / (4 * locationRefs.length))) : undefined;
+    for (const ref of locationRefs) {
       const location = locations.find(item => item.assetId === ref.assetId);
-      const image = await this.storyboardAssetService.sceneImageForShotPlanning(location, actorContext);
+      const image = await this.storyboardAssetService.sceneImageForShotPlanning(location, actorContext,imageBytes);
       const shotNumbers = shots.flatMap(({id}, index) =>
         shotEnvironmentSource(scene, scene.shots.find(shot => shot.id === id))?.assetId === ref.assetId ? [index + 1] : []);
       (narrative.sceneLooksheetImages ??= []).push({referenceNumber:ref.number, shotNumbers,

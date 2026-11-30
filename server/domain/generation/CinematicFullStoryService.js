@@ -1,25 +1,27 @@
 import crypto from 'node:crypto';
-import { continuityWritingOverride } from '../../config/cinematicStoryConfiguration.js';
 import { verifySequenceCoverage } from '../cinematic/StoryPromptLanguage.js';
 import {directingContext,normalizeSceneEvents} from '../../config/storyDirectingSkills.js';
-import { resolveWritingPreferences, briefSuggestionChoices, storySpokenLanguage } from '../../config/storyWritingSettings.js';
+import { resolveProjectWritingPolicy, resolveWritingPreferences, briefSuggestionChoices, storySpokenLanguage } from '../../config/storyWritingSettings.js';
 import { planStoryPromptLanguage, planStoryPromptRefinement } from '../cinematic/StoryPromptLanguage.js';
 import { cinematicWorkflowPolicy } from '../../config/cinematicRewampConfiguration.js';
 import { getCinematicStoryEnhancementPolicy } from '../../config/cinematic-story-enhancement-policy.js';
 import { OpenAITextProvider } from '../../providers/OpenAITextProvider.js';
+import { GeminiStoryWritingProvider } from '../../providers/GeminiCinematicTextProvider.js';
 import { providerAvailabilityPolicyService } from '../admin-configuration/ProviderAvailabilityPolicyService.js';
 import { CinematicTextProviderRouter } from './CinematicTextProviderRouter.js';
 import { creditPricingPolicyService } from '../credits/CreditPricingPolicyService.js';
 import { normalizeWritingUsage } from '../credits/CinematicWritingPricing.js';
 import { normalizeChapterOutlineRows } from '../cinematic/CinematicChapterOutline.js';
 
-const createOpenAIProvider = policy => new OpenAITextProvider(policy.apiKey);
-const createShotProvider = policy => new CinematicTextProviderRouter(policy);
+const createWritingProvider = policy => policy.provider === 'gemini'
+  ? new GeminiStoryWritingProvider(policy.apiKey) : new OpenAITextProvider(policy.apiKey);
+const createShotProvider = policy => policy.provider === 'gemini'
+  ? createWritingProvider(policy) : new CinematicTextProviderRouter(policy);
 
 export class CinematicFullStoryService {
   constructor({
     policyLoader = getCinematicStoryEnhancementPolicy,
-    providerFactory = createOpenAIProvider,
+    providerFactory = createWritingProvider,
     shotProviderFactory = null,
     availabilityPolicy = providerAvailabilityPolicyService,
     pricingService = creditPricingPolicyService
@@ -28,7 +30,7 @@ export class CinematicFullStoryService {
       policyLoader,
       providerFactory,
       shotProviderFactory: shotProviderFactory
-        || (providerFactory === createOpenAIProvider ? createShotProvider : providerFactory),
+        || (providerFactory === createWritingProvider ? createShotProvider : providerFactory),
       availabilityPolicy, pricingService
     });
   }
@@ -111,7 +113,7 @@ export class CinematicFullStoryService {
   }
 
   async proposeCharacters(input = {}) {
-    const policy = this.#policy();
+    const policy = this.#policy(input.writingSettings, 'full_story', input, 'characters');
     const sources = input.sources;
     const fullStory = String(sources?.[0]?.text || input.currentFullStory || '').trim();
     if (!fullStory || fullStory.length > cinematicWorkflowPolicy.authoring.fullStoryMaximumCharacters) {
@@ -149,7 +151,7 @@ export class CinematicFullStoryService {
   }
 
   async draftEpisodePublication(context,writingSettings) {
-    const policy = this.#policy(writingSettings,"chapters",context);
+    const policy = this.#policy(writingSettings,"chapters",context,'episode_publication');
     const result = await this.providerFactory(policy).generateCinematicEpisodePublication({
       context,model:policy.model,reasoningEffort:policy.reasoningEffort,maxOutputTokens:policy.maxOutputTokens,timeoutMs:policy.timeoutMs
     });
@@ -221,13 +223,11 @@ export class CinematicFullStoryService {
   }
 
   async estimateChapterPlanning(input = {}) {
-    let policy;
-    try { policy = this.#policy(input.writingSettings,"chapters"); }
-    catch { return { estimates: { chapter_outline: null, chapters: null }, billingStatus: 'qualification_no_charge' }; }
     const inputBytes = Buffer.byteLength(JSON.stringify(input), 'utf8');
     const estimates = {};
     for (const operation of ['chapter_outline', 'chapters']) {
       try {
+        const policy = this.#policy(input.writingSettings, operation);
         const result = await this.pricingService.estimateWritingPreview({ model: policy.model, operation, inputBytes,
           maxOutputTokens: operation === 'chapter_outline' ? cinematicWorkflowPolicy.authoring.chapterOutlineMaximumOutputTokens : policy.maxOutputTokens });
         estimates[operation] = result?.publicEstimate || null;
@@ -363,7 +363,7 @@ export class CinematicFullStoryService {
   }
 
   async proposeSceneEnvironment(input = {}) {
-    const policy = this.#policy();
+    const policy = this.#policy(input.writingSettings, 'environment', input);
     const scene = normalizeEnvironmentScene(input.scene);
     if (!scene.synopsis && !scene.location && !scene.shotContext.length) {
       fail('cinematic_scene_environment_context_required', 'Save Scene context before generating its description.');
@@ -416,19 +416,13 @@ export class CinematicFullStoryService {
   }
 
   #policy(writingSettings, task, source = "", operation = task) {
-    const policy = { ...this.policyLoader() };
+    const preferences = writingSettings ? resolveWritingPreferences(writingSettings, task, source) : null;
+    const policy = resolveProjectWritingPolicy(this.policyLoader(), preferences?.modelId, operation);
     if (writingSettings) {
-      const { modelId, skillInstructions, selectedSkillVersions, selectionVersion } = resolveWritingPreferences(writingSettings,task,source);
+      const { skillInstructions, selectedSkillVersions, selectionVersion } = preferences;
       policy.skillProvenance={selectedSkillVersions,selectionVersion};
-      if (modelId) {
-        policy.model = modelId;
-        policy.fallback = { ...policy.fallback, enabled: false };
-        if (modelId.startsWith('gpt-6.2-') && policy.reasoningEffort === 'none') policy.reasoningEffort = 'low';
-      }
       if (skillInstructions.length) policy.skillContext = { editorialInstructions: skillInstructions };
     }
-    const override = continuityWritingOverride(operation, policy.reasoningEffort);
-    if (override) Object.assign(policy, override, { fallback: { ...policy.fallback, enabled: false } });
     if (!policy.enabled) fail(
       policy.requestedEnabled ? 'cinematic_story_enhancement_provider_unavailable' : 'cinematic_story_enhancement_disabled',
       'Cinematic story generation is not enabled.',

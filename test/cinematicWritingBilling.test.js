@@ -28,19 +28,21 @@ const policy = {
 const request = { operation: 'characters', input: { expectedVersion: 1 }, sceneId: null, assignmentId: null };
 const source = { projectId: 'p1', projectVersion: 1, fullStory: 'A saved story.' };
 
-async function fixture(t, balance = 200) {
+async function fixture(t, balance = 200, chapterRateModel = null) {
   const dir = await mkdtemp(path.join(tmpdir(), 'momelo-writing-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'credits.json');
   await writeFile(file, JSON.stringify({ schemaVersion: 2, accounts: [{ userId: 'a', availableCredits: balance,
     reservedCredits: 0, status: 'active' }], reservations: [], ledgerEntries: [], estimates: [] }));
   const account = new CreditAccountRepository({ databaseFile: file });
-  const reservations = new CreditReservationService({ accountRepo: account, pricingPolicyService: { loadPolicy: async () => policy } });
+  let activePolicy = policy;
+  const reservations = new CreditReservationService({ accountRepo: account, pricingPolicyService: { loadPolicy: async () => activePolicy } });
   const credits = new CreditApplicationService({ accountRepository: account, reservationService: reservations });
   const repository = new PromptEnhancementRepository(path.join(dir, 'operations.json'));
   const service = new CinematicWritingOperationService({ repository, credits });
   const quote = await service.quote({ userId: 'a', projectId: 'p1', operation: 'characters', request, source,
     model: 'fixture-model', maxOutputTokens: 1800 });
+  if (chapterRateModel) activePolicy = { ...policy, textEnhancement: { ...policy.textEnhancement, modelId: chapterRateModel } };
   const args = { userId: 'a', projectId: 'p1', operation: 'characters', id: quote.id, request,
     loadSource: async () => source };
   return { service, credits, account, repository, quote, args };
@@ -95,7 +97,7 @@ test('sectioned scenes budget the episode prose once and retain usage in the set
 });
 
 test('chapter quotes budget each sequential call using the root plan and preserve single-call pricing', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, 200, 'gpt-6.2-astra');
   const root = { id: 'root', version: 4, setup: { format: 'mini-series', seasonEnabled: true,
     chapterCount: 6, chaptersPerSeason: [2, 4] } };
   const chapter = { id: 'p1', version: 1, setup: { format: 'short-film' } };
@@ -373,7 +375,7 @@ test('writing context changes during reservation refund before AI dispatch', asy
 
 test('writing binds canonical pinned or legacy Full Story root and sibling revision identities', async t => {
   for (const pinned of [true, false]) {
-    const f = await fixture(t);
+    const f = await fixture(t, 200, 'gpt-6.2-astra');
     const makeProject = (id, number) => ({ id, version: 1, title: id, setup: {}, castAssignments: [], scenes: [],
       chapterStory: 'Unchanged prose', activeChapterVersionId: `${id}-rev1`, chapterVersions: [], fullStoryVersions: [],
       seriesMembership: { seriesId: 'series', seasonId: 'season', chapterNumber: number } });

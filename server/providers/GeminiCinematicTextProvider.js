@@ -1,4 +1,5 @@
 import { loadPromptRecipe } from '../config/prompt-recipes/loadPromptRecipe.js';
+import { OpenAITextProvider } from './OpenAITextProvider.js';
 import {
   CINEMATIC_SCENE_DIRECTION_SCHEMA,
   CINEMATIC_SCENE_SHOTS_SCHEMA,
@@ -117,6 +118,9 @@ export class GeminiCinematicTextProvider {
         throw error;
       }
       const raw = extractOutputText(payload);
+      if (payload?.status === 'incomplete') {
+        throw createProviderError(`${errorPrefix}_incomplete_response`, 'Gemini did not complete the structured response.');
+      }
       if (!raw) {
         throw createProviderError(
           `${errorPrefix}_empty_response`,
@@ -151,6 +155,19 @@ export class GeminiCinematicTextProvider {
     } finally {
       clearTimeout(timeout);
     }
+  }
+}
+
+// Reuse the writing tasks' schemas and instructions through the Gemini transport.
+export class GeminiStoryWritingProvider extends OpenAITextProvider {
+  constructor(apiKey, options) {
+    super(apiKey, options);
+    this.transport = new GeminiCinematicTextProvider(apiKey, options);
+  }
+
+  async requestStructured(options) {
+    const { responseId, usage, ...output } = await this.transport.requestStructured(options);
+    return { id: responseId, usage, output_text: JSON.stringify(output) };
   }
 }
 

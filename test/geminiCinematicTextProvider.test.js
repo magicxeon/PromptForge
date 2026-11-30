@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GeminiCinematicTextProvider } from '../server/providers/GeminiCinematicTextProvider.js';
+import { GeminiCinematicTextProvider, GeminiStoryWritingProvider } from '../server/providers/GeminiCinematicTextProvider.js';
+import { normalizeWritingUsage } from '../server/domain/credits/CinematicWritingPricing.js';
+
+test('selected Gemini writer sends the shared shot art schema and preserves provider usage', async () => {
+  let request;
+  const provider = new GeminiStoryWritingProvider('test-key', {
+    fetchImpl: async (url, options) => {
+      assert.match(url, /generativelanguage\.googleapis\.com/);
+      request = JSON.parse(options.body);
+      return { ok:true, json:async () => ({ id:'art-1', output_text:'{"artDirection":"Soft window light."}',
+        usage:{total_input_tokens:100,total_output_tokens:30,total_thought_tokens:10,total_cached_tokens:4} }) };
+    }
+  });
+  const art = await provider.suggestShotArt({model:'gemini-3.8-flash',context:{},reasoningEffort:'low',timeoutMs:1000,
+    maxOutputTokens:100,sceneImage:{mimeType:'image/jpeg',data:'YQ=='}});
+  assert.deepEqual(request.response_format.schema.required, ['artDirection']);
+  assert.equal(request.input[1].type, 'image');
+  assert.equal(art.artDirection, 'Soft window light.');
+  assert.deepEqual(normalizeWritingUsage(art.usage), {inputTokens:100,outputTokens:40,cachedInputTokens:4,reasoningTokens:10});
+});
 
 test('Gemini Cinematic text provider sends a non-stored structured Interactions request', async () => {
   let request = null;

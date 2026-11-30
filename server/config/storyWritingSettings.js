@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { selectStorySkills, skillPromptText } from './cinematic/selectStorySkills.js';
-import { storyAuthoringConfiguration as authoring } from './cinematicStoryConfiguration.js';
+import { cinematicTextModelDefaults, storyAuthoringConfiguration as authoring } from './cinematicStoryConfiguration.js';
 
 const directionCatalog = JSON.parse(readFileSync(new URL('./cinematic/story-direction.v1.json', import.meta.url), 'utf8'));
 export const storySpokenLanguage = settings => settings?.direction?.spokenLanguage || directionCatalog.defaults.spokenLanguage;
@@ -38,7 +38,8 @@ export function validateStoryDirection(value) {
 }
 
 const catalog = JSON.parse(readFileSync(new URL('./cinematic/story-writing.v1.json', import.meta.url), 'utf8'));
-const models = new Set(catalog.models.map(model => model.id));
+const models = new Map(catalog.models.map(model => [model.id, model]));
+const lockedWriting = cinematicTextModelDefaults.continuityWriting;
 const skills = new Map(catalog.skills.map(skill => [skill.id, skill]));
 
 export function storyWritingManifest() {
@@ -49,6 +50,10 @@ export function storyWritingManifest() {
 }
 
 export function validateWritingSettings(input) {
+  const savedModelId = input?.modelId;
+  const aliases = cinematicTextModelDefaults.modelAliases ?? {};
+  const modelId = typeof savedModelId === 'string' && Object.hasOwn(aliases, savedModelId)
+    ? aliases[savedModelId] : savedModelId;
   const custom = input?.customSkills ?? [];
   const valid = Array.isArray(custom) && custom.every(skill => skill && /^custom-[a-z0-9-]{1,80}$/.test(skill.id)
     && typeof skill.name === 'string' && skill.name.trim() && skill.name.length <= 120
@@ -59,17 +64,35 @@ export function validateWritingSettings(input) {
     && Array.isArray(skill.tasks) && skill.tasks.length && skill.tasks.every(task => Object.hasOwn(catalog.taskSkills, task))
     && Number.isSafeInteger(skill.version) && skill.version > 0);
   const ids = valid ? new Set(custom.map(skill => skill.id)) : new Set();
-  if (!input || (input.modelId !== null && !models.has(input.modelId)) || !Array.isArray(input.skillIds)
+  if (!input || (modelId !== null && modelId !== lockedWriting.model && !models.has(modelId)) || !Array.isArray(input.skillIds)
       || !valid || ids.size !== custom.length
       || new Set(input.skillIds).size !== input.skillIds.length
       || !input.skillIds.every(id => skills.has(id) || ids.has(id))) {
     throw Object.assign(new Error('Select a listed writing model and distinct skills from the catalog.'),
       { code: 'cinematic_writing_settings_invalid', statusCode: 400 });
   }
-  return { modelId: input.modelId, skillIds: [...input.skillIds],
+  return { modelId: modelId === lockedWriting.model ? cinematicTextModelDefaults.enhancement.model : modelId, skillIds: [...input.skillIds],
     ...(custom.length ? { customSkills:custom.map(({id,name,instruction,tasks,version,context,references}) => ({id,name:name.trim(),instruction:instruction.trim(),tasks:[...new Set(tasks)],version,
       ...(context?.trim()?{context:context.trim()}:{}), ...(references?.length?{references:references.map(({name,text})=>({name,text}))}:{})})) } : {}),
     ...(input.direction ? {direction:validateStoryDirection(input.direction)} : {}) };
+}
+
+export function resolveProjectWritingPolicy(policy, modelId, operation) {
+  if (lockedWriting.operations.includes(operation)) {
+    return { ...policy, model: lockedWriting.model, reasoningEffort: lockedWriting.reasoningEffort,
+      provider: 'openai', fallback: { ...policy.fallback, enabled: false } };
+  }
+  if (models.get(modelId)?.provider === 'gemini') {
+    const apiKey = policy.fallback?.apiKey;
+    return { ...policy, provider: 'gemini', model: modelId, apiKey,
+      enabled: (policy.requestedEnabled ?? policy.enabled) && Boolean(apiKey),
+      reasoningEffort: cinematicTextModelDefaults.enhancement.fallbackReasoningEffort,
+      fallback: { ...policy.fallback, enabled: false } };
+  }
+  const model = modelId || (policy.model === lockedWriting.model ? cinematicTextModelDefaults.enhancement.model : policy.model);
+  return { ...policy, model,
+    ...(modelId ? { fallback: { ...policy.fallback, enabled: false } } : {}),
+    reasoningEffort: model?.startsWith('gpt-6.2-') && policy.reasoningEffort === 'none' ? 'low' : policy.reasoningEffort };
 }
 
 export function withStorySkillOverride(settings, ids) {

@@ -199,14 +199,14 @@ test('quoted dialogue echoed in art direction is translated as a cue reference a
 test('manuscript writing uses Astra medium and preserves the project skill instructions', async () => {
   const calls = [];
   const service = new CinematicFullStoryService({
-    policyLoader: () => ({ enabled: true, provider: 'openai', model: 'previous-default', reasoningEffort: 'none' }),
+    policyLoader: () => ({ enabled: true, provider: 'openai', model: 'previous-default', reasoningEffort: 'high' }),
     availabilityPolicy: { assertAvailable() {} },
     providerFactory: () => ({ generateCinematicFullStory: async input => {
       calls.push(input);
       return { fullStory: 'The draft.' };
     } })
   });
-  for (const modelId of ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-luna']) {
+  for (const modelId of ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gemini-3.8-flash']) {
     const writingSettings = { modelId, skillIds: ['story-structure'] };
     const result = await service.propose({ storyBrief: 'An innkeeper finds a letter.', writingSettings });
     const submitted = calls.at(-1);
@@ -218,6 +218,42 @@ test('manuscript writing uses Astra medium and preserves the project skill instr
   await service.propose({ storyBrief: 'Another story.' });
   assert.equal(calls.at(-1).model, 'gpt-6.2-astra');
   assert.equal(calls.at(-1).context.editorialInstructions, undefined);
+});
+
+test('shot art and both single prompt passes follow the project writer while merged prompts use Astra Medium', async () => {
+  const calls = [];
+  const service = new CinematicFullStoryService({
+    policyLoader: () => ({ enabled: true, provider: 'openai', model: 'gpt-6.2-sol', reasoningEffort: 'high',
+      fallback: { apiKey: 'test-key', enabled: true } }),
+    availabilityPolicy: { assertAvailable() {} },
+    providerFactory: policy => ({
+      async suggestShotArt(args) { calls.push([policy.provider, args.model, args.reasoningEffort]); return {artDirection:'Keep the window light.'}; },
+      async translateStoryPrompt(args) {
+        calls.push([policy.provider, args.model, args.reasoningEffort]);
+        return {translations:args.slots.map(({id}) => ({id,text:'Keep the window light.'}))};
+      },
+      async refineStoryPrompt(args) { calls.push([policy.provider, args.model, args.reasoningEffort]); return {edits:[],reviewNotes:[]}; }
+    })
+  });
+  const writingSettings = { modelId: 'gemini-3.8-flash', skillIds: [] };
+  const prompt = '[LIGHTING]\nKeep the window light.';
+  await service.proposeShotArt({ scene:{}, shot:{}, writingSettings });
+  await service.translateStoryPrompt(prompt, [], writingSettings);
+  await service.refineStoryPrompt(prompt, '', writingSettings, {scope:'shot'});
+  await service.translateStoryPrompt(prompt, [], writingSettings, undefined, undefined, undefined, 'sequence');
+  await service.refineStoryPrompt(prompt, '', writingSettings, {scope:'sequence'});
+  for (const modelId of ['gpt-6.1-terra', 'gpt-5.6-terra']) {
+    await service.translateStoryPrompt(prompt, [], {modelId, skillIds:[]});
+  }
+  assert.deepEqual(calls, [
+    ['gemini', 'gemini-3.8-flash', 'low'],
+    ['gemini', 'gemini-3.8-flash', 'low'],
+    ['gemini', 'gemini-3.8-flash', 'low'],
+    ['openai', 'gpt-6.2-astra', 'medium'],
+    ['openai', 'gpt-6.2-astra', 'medium'],
+    ['openai', 'gpt-6.1-terra', 'high'],
+    ['openai', 'gpt-6.1-terra', 'high']
+  ]);
 });
 
 test('Full Story AI normalizes revision and Chapter proposals through the configured text provider', async () => {

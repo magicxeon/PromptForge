@@ -273,6 +273,12 @@ test('Owned immutable environment bytes are verified before use', async t => {
   const visual = await service.sceneImageForShotPlanning({...approved,imageUrl:'https://ignored.invalid/'},actor);
   const meta = await sharp(Buffer.from(visual.data, 'base64')).metadata();
   assert.deepEqual([visual.mimeType,meta.width,meta.height],['image/jpeg',1280,640]);
+  const compact = await service.sceneImageForShotPlanning(approved, actor, 327680);
+  const bytes = Buffer.from(compact.data, 'base64');
+  const compactMeta = await sharp(bytes).metadata();
+  assert.ok(bytes.length <= 327680);
+  assert.deepEqual([compactMeta.width, compactMeta.height], [1152, 576]);
+  await assert.rejects(service.sceneImageForShotPlanning(approved, actor, 1));
   await assert.rejects(service.sceneImageForShotPlanning(approved,{...actor,userId:'other'}),{code:'cinematic_scene_source_unavailable'});
   await assert.rejects(service.resolveSceneReference(approved, { ...actor, userId: 'other' }), { code: 'cinematic_scene_source_unavailable' });
   await fs.writeFile(path.join(directory, 'job_scene.jpg'), 'changed');

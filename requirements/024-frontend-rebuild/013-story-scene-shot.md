@@ -703,5 +703,17 @@ In the saved episode workspace, group scene and looksheet selection, cover promp
 
 ### Opening-frame workspace presentation
 
+#### First-frame writing cost and comparison
+
+Historical comparison sample: 34,496 input tokens, 4,291 output tokens, 0 cached input tokens. The historical rate assumption of USD 8/40 per million input/output tokens gives USD 0.447608. The separately reported USD 0.47 is an observation, not a reconciled invoice. Historical request bytes were not recorded.
+
+#### Project writing model selection
+
+- Project settings offer Sol, GPT-6.1 Terra, Luna and Gemini Flash for ordinary Story & Shots writing, including shot art and both First Frame and individual cinematic prompt passes. Existing Astra selections resolve to Sol. Saved GPT-5.6 Terra selections resolve to GPT-6.1 Terra.
+- Canon review, drafting from the source manuscript, and merged shot prompts use Astra at Medium. Both merged prompt passes use this lock.
+- Quote preparation and dispatch resolve the same provider and model. Recognize Gemini usage and preserve the existing quote requirement for paid requests. Validate the selection and routing with synthetic responses. Keep the observed USD 0.56 for an individual cinematic prompt and USD 0.08 for an art edit as comparison samples.
+
+For the first-frame draft and review, send the approved shot material, scene staging, art direction and adjacent continuity instead of the full chapter and canon. Keep the configured writer, skill selection, reference order and output character limit. For visual analysis fit the entire sheet inside the configured dimensions and enforce both a JPEG byte budget and an aggregate Base64 budget. Preserve original media. Compare on the same shot, references and model using input, cached and output tokens plus transfer bytes. Check panel selection, landmarks, cast, wardrobe, eyeline and lighting before claiming comparable quality or a realized saving.
+
 Group the still prompt, ordered looksheet references and external frame upload in the shot workflow. Make the accepted frame inspectable. In Story image-generation dialogs, distinguish editable settings, current reference and generated artwork at desktop and narrow widths. Keep image generation an explicit action in the workflows that support it.
 

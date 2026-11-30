@@ -152,6 +152,7 @@
   "writingSettings": "ตั้งค่า AI งานเขียน",
   "settingsScope": "ใช้โมเดลและทักษะที่เลือกกับงานเขียนด้วย AI ทุกตอนในเรื่องนี้",
   "writingModel": "โมเดลสำหรับงานเขียน",
+  "writingLockedModel": "ทบทวน Canon เขียนจากต้นฉบับ และรวมพรอมป์ช็อต ใช้ GPT-6.2 Astra · Medium",
   "writingDefaultModel": "ค่าเริ่มต้นของระบบ ({{model}})",
   "useDefaultModel": "ค่าเริ่มต้นของระบบ",
   "writingSkills": "ทักษะงานเขียน",

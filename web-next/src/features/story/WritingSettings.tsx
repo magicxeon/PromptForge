@@ -9,15 +9,18 @@ import { getCinematicProject, suggestStoryDirection, updateCinematicWritingSetti
 import {initialDirection,StoryDirectionFields} from "./StoryDirectionFields";
 import {readStorySkillFile,type ImportedStorySkill} from "./readStorySkillFile";
 import authoring from "../../../../server/config/cinematic/story-authoring.v1.json";
+import textModels from "../../../../server/config/cinematic/text-model-policy.v1.json";
 import type { CinematicProject, CinematicWritingSettings, CinematicWritingSettingsCatalog } from "../../../../web/src/features/cinematic/schemas/cinematicSchemas";
 
 const defaults: CinematicWritingSettings = { modelId:null, skillIds:[] };
+const ordinaryModel = (id: string | null | undefined) => id === textModels.continuityWriting.model
+  ? textModels.enhancement.model : Object.entries(textModels.modelAliases).find(([legacyId]) => legacyId === id)?.[1] ?? id;
 type Props = { project:CinematicProject; catalog:CinematicWritingSettingsCatalog; disabled:boolean; sourceScript?:string };
 
 export function WritingSettings({project,catalog,disabled,sourceScript}: Props) {
   const {t}=useTranslation("story");
   const [open,setOpen]=useState(false);
-  const currentId=project.writingSettings?.modelId || catalog.defaultModelId;
+  const currentId=ordinaryModel(project.writingSettings?.modelId) || catalog.defaultModelId;
   const name=catalog.models.find(model=>model.id===currentId)?.label || currentId;
   return <>
     <button className="story-settings-trigger" disabled={disabled} onClick={()=>setOpen(true)}>
@@ -101,12 +104,13 @@ function SettingsDialog({project,catalog,close,sourceScript}:Omit<Props,"disable
         {suggest.isSuccess && <p role="status">{t("brief.review")}</p>}
         {suggest.error && <p role="alert">{suggest.error.message}</p>}
       </fieldset>
-      <label>{t("writingModel")}<select autoFocus disabled={busy} value={draft.modelId ?? ""}
+      <label>{t("writingModel")}<select autoFocus disabled={busy} value={ordinaryModel(draft.modelId) ?? ""}
         onChange={e=>setDraft(last=>({...last,modelId:e.target.value||null}))}>
         <option value="">{defaultLabel?t("writingDefaultModel",{model:defaultLabel}):t("useDefaultModel")}</option>
-        {draft.modelId && !catalog.models.some(m=>m.id===draft.modelId) && <option value={draft.modelId} disabled>{draft.modelId}</option>}
+        {draft.modelId && ordinaryModel(draft.modelId) === draft.modelId && !catalog.models.some(m=>m.id===draft.modelId) && <option value={draft.modelId} disabled>{draft.modelId}</option>}
         {catalog.models.map(model=><option key={model.id} value={model.id}>{model.label}</option>)}
       </select></label>
+      <p>{t("writingLockedModel")}</p>
       <fieldset disabled={busy}><legend>{t("writingSkills")}</legend>
         <p className="story-skill-count" role="status">{t("skillsChosen",{count:draft.skillIds.length})}</p>
         <div className="story-skill-list">{catalog.skills.map(skill=>{
