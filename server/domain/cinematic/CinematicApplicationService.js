@@ -1166,6 +1166,19 @@ export class CinematicApplicationService {
       }
       context.revisionInstruction = input.revisionInstruction.trim();
     }
+    const sceneImages = [];
+    const opening = references.find(ref => ref.role === 'opening');
+    if (opening && input.template !== 'still') {
+      const source = scene.shots.find(shot => shot.id === shots[0]?.id)?.approvedStoryboardSource;
+      try {
+        if (source?.assetId !== opening.assetId) throw new Error('Opening frame changed');
+        sceneImages.push(await this.storyboardAssetService.sceneImageForShotPlanning(source,actorContext));
+      } catch (error) {
+        if (error.code === 'actor_required') throw error;
+        throw new CinematicError('cinematic_storyboard_source_unavailable','The approved opening frame could not be read. Check the selected image and retry.',409);
+      }
+      narrative.openingFrameImage = {referenceNumber:opening.number,inputImageNumber:1,shotNumber:1,reviewLanguage:context.reviewLanguage};
+    }
     if (input.refineDraft !== undefined) {
       const limit = cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters;
       if (typeof input.refineDraft !== 'string' || !input.refineDraft.trim() || input.refineDraft.length > 2 * limit) {
@@ -1174,16 +1187,16 @@ export class CinematicApplicationService {
       await beforeDispatch?.();
       return this.fullStoryService.refineStoryPrompt(input.refineDraft,source,writingSettings,{
         ...context,narrative,template:input.template, scope:shots.length > 1 ? 'sequence' : 'shot'
-      });
+      },sceneImages);
     }
-    const sceneImages = [];
     const locations = sceneEnvironmentSources(scene);
     for (const ref of references.filter(ref => ref.role === 'location')) {
       const location = locations.find(item => item.assetId === ref.assetId);
       const image = await this.storyboardAssetService.sceneImageForShotPlanning(location, actorContext);
       const shotNumbers = shots.flatMap(({id}, index) =>
         shotEnvironmentSource(scene, scene.shots.find(shot => shot.id === id))?.assetId === ref.assetId ? [index + 1] : []);
-      (narrative.sceneLooksheetImages ??= []).push({referenceNumber:ref.number, shotNumbers});
+      (narrative.sceneLooksheetImages ??= []).push({referenceNumber:ref.number, shotNumbers,
+        ...(narrative.openingFrameImage && {inputImageNumber:sceneImages.length+1})});
       sceneImages.push(image);
     }
     await beforeDispatch?.();

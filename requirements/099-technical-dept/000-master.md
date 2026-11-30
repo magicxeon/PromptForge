@@ -1552,3 +1552,4 @@ capability is unavailable. Focused automated groups live in
 `scripts/test-cinematic-video.js`; browser layout fixture is
 `scripts/verify-cinematic-last-frame-layout.mjs`.
 
+The [shot opening-frame generator](../../web-next/src/features/story/OpeningFrameGenerator.tsx) uses the Image workspace generation workflow with the still packet’s ordered references. Cinematic owns approval of the result for a specific shot and supplies that approved image to video prompt writing and review.

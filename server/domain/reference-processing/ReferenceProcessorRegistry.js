@@ -54,7 +54,8 @@ export class ReferenceProcessorRegistry {
       }
     }
 
-    if (input.value.startsWith('/outputs/references/')
+    if (input.slotId?.startsWith('opening_frame_')
+      || input.value.startsWith('/outputs/references/')
       || input.value.startsWith('/outputs/reference-processed/')) {
       throw new ReferenceProcessingError(
         'reference_access_denied',

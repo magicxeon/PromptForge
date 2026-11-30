@@ -38,6 +38,17 @@ const CHARACTER_SHEET_IDENTITY_GROUPS = new Set(['Character', 'Face', 'Hair', 'S
 export const CINEMATIC_NATURAL_CAMERA_PROFILE_ID = 'photorealistic-cinematic';
 export const ADDITIONAL_DIRECTION_MAX_LENGTH = 300;
 
+function normalizeOpeningFrameReferences(rows) {
+  if (rows === undefined) return [];
+  if (!Array.isArray(rows) || rows.length > 32 || rows.some(row =>
+    !['environment_reference','character_reference','pose_reference'].includes(row?.role) ||
+    typeof row.imageUrl !== 'string' || !/^\/outputs\/[^?#\\]+$/.test(row.imageUrl) ||
+    row.imageUrl.split('/').includes('..'))) {
+    throw Object.assign(new Error('Invalid opening frame references.'), {statusCode:400, code:'reference_role_unsupported'});
+  }
+  return rows.map(({role,imageUrl})=>({role,imageUrl}));
+}
+
 export function normalizeAdditionalDirection(value) {
   const normalized = typeof value === 'string' ? value.trim() : '';
   if ([...normalized].length > ADDITIONAL_DIRECTION_MAX_LENGTH) {
@@ -290,6 +301,7 @@ export function normalizeGenerationContext(payload = {}, actorContext = null) {
     cinematicFacialTreatment: payload.generationSurface === 'cinematic' && payload.cinematicFacialTreatment === 'white_previs' ? 'white_previs' : 'blank',
     cinematicManualStoryboard: payload.generationSurface === 'cinematic' && payload.cinematicManualStoryboard === true,
     cinematicCastReferences: payload.generationSurface === 'cinematic' ? normalizeCinematicCastReferences(payload.cinematicCastReferences) : [],
+    openingFrameReferences: normalizeOpeningFrameReferences(payload.openingFrameReferences),
     cinematicSceneReference: payload.generationSurface === 'cinematic' ? normalizeCinematicSceneReference(payload.cinematicSceneReference) : null,
     cinematicContainsPeople: payload.generationSurface === 'cinematic' ? payload.cinematicContainsPeople !== false : true,
     promptRefinement: {
@@ -591,6 +603,7 @@ export function createQueueOptions(context, {
     studioRealismProfile: studioRealismProfile(context),
     cinematicCaptureProfileId: context.cinematicCaptureProfileId || null,
     cinematicCastReferences: normalizeCinematicCastReferences(context.cinematicCastReferences),
+    openingFrameReferences: normalizeOpeningFrameReferences(context.openingFrameReferences),
     cinematicSceneReference: normalizeCinematicSceneReference(context.cinematicSceneReference),
     cinematicContainsPeople: context.cinematicContainsPeople,
     template: context.template,

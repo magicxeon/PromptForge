@@ -31,6 +31,28 @@ test('prompt translation requires exactly the supplied slot keys in the provider
   assert.deepEqual(result.reviewNotes,[]);
 });
 
+test('approved opening frame is inspected for Flow drafting and final review', async () => {
+  const provider = new OpenAITextProvider('fixture-key');
+  const sceneImage = [{mimeType:'image/jpeg',data:'fixture-opening'}];
+  const narrative = {openingFrameImage:{inputImageNumber:1,referenceNumber:3}};
+  const capture = [];
+  provider.requestStructured = async request => {
+    capture.push(request);
+    const result = request.schemaName === 'cinematic_prompt_refinement'
+      ? {edits:[],reviewNotes:['Check screen direction.']}
+      : {translations:{slot_0:'At the inn.'},reviewNotes:['Check screen direction.']};
+    return {output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]};
+  };
+  const draft = await provider.translateStoryPrompt({slots:[{id:0,role:'direction',source:'ที่โรงเตี๊ยม'}],narrative,sceneImage});
+  const review = await provider.refineStoryPrompt({lines:[],context:{template:'flow',narrative},sceneImage});
+  for (const request of capture) {
+    assert.deepEqual(request.sceneImage,sceneImage);
+    assert.match(request.instructions,/Inspect the actual approved opening frame/);
+    assert.ok(request.schema.required.includes('reviewNotes'));
+  }
+  assert.deepEqual(draft.reviewNotes,review.reviewNotes);
+});
+
 test('OpenAI text provider sends a non-stored structured Responses API request', async () => {
   let request = null;
   const provider = new OpenAITextProvider('test-key', {

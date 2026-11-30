@@ -29,6 +29,7 @@ export type GenerationReferenceRole =
 
 export type GenerationRequestDraft = {
   cinematicCastReferences?: import('../schemas/generationSchemas').CinematicCastReference[];
+  openingFrameReferences?: {role:'environment_reference'|'character_reference'|'pose_reference';imageUrl:string}[];
   cinematicSceneReference?: { assetId: string; contentHash: string } | null;
   cinematicContainsPeople?: boolean;
   cinematicFaceless?: boolean;
@@ -229,6 +230,7 @@ export function generationPayload(
     generationSurface: draft.generationSurface,
     cinematicCaptureProfileId: draft.cinematicCaptureProfileId,
     cinematicCastReferences: draft.cinematicCastReferences,
+    openingFrameReferences: draft.openingFrameReferences,
     cinematicSceneReference: draft.cinematicSceneReference,
     cinematicContainsPeople: draft.cinematicContainsPeople,
     cinematicFaceless: draft.cinematicFaceless,
@@ -297,7 +299,7 @@ export function pricingPayload(draft: GenerationRequestDraft) {
     resolution: draft.imageResolution || '1K',
     aspectRatio: draft.aspectRatio,
     quality: null,
-    referenceCount: Object.values(draft.references).filter(Boolean).length + (draft.cinematicCastReferences?.length || 0) + (draft.cinematicSceneReference ? 1 : 0),
+    referenceCount: Object.values(draft.references).filter(Boolean).length + (draft.cinematicCastReferences?.length || 0) + (draft.cinematicSceneReference ? 1 : 0) + (draft.openingFrameReferences?.length || 0),
     outputCount: draft.outputCount,
     routingMode: 'advanced',
     qualityTier: 'standard',

@@ -96,6 +96,9 @@ export function collectReferenceInputs(context = {}) {
   for (const [index, row] of (context.cinematicCastReferences || []).entries()) {
     add(`cinematic_cast_${index}`, 'character_reference', row.referenceValue, 'character', { outfitBehavior: 'preserve' });
   }
+  for (const [index, row] of (context.openingFrameReferences || []).entries()) {
+    add(`opening_frame_${index}`, row.role, row.imageUrl, 'asset', {outfitBehavior:'preserve'});
+  }
   if (context.cinematicSceneReference) {
     add('cinematic_environment', 'environment_reference', context.cinematicSceneReference.referenceValue, 'asset');
   }

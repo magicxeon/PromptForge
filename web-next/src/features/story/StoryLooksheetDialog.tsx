@@ -53,9 +53,9 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
     setLocalError("");
     try {
       if (await save(image,child?.jobId || workspace.intent?.jobId || undefined,draft.prompt)) {
-        if (sceneTools || coverLabel) workspace.clearCompletedIntent();
+        if (sceneTools || coverLabel || session.openingFrame) workspace.clearCompletedIntent();
         close();
-      }
+      } else if (session.openingFrame) setLocalError(t("openingFrame.saveFailed"));
     } catch (cause) {setLocalError((cause as Error).message);}
     finally {setSaving(false);}
   }
@@ -89,7 +89,7 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
               const model=workspace.models.find(item=>item.provider.id===providerId && item.model.id===modelId)?.model;
               if(!model)return;
               setDraft(value=>({...value,provider:providerId,model:modelId,
-                ratio:model.capabilities.aspectRatios.includes(value.ratio) ? value.ratio : model.capabilities.aspectRatios[0] || "1:1",
+                ratio:session.openingFrame || model.capabilities.aspectRatios.includes(value.ratio) ? value.ratio : model.capabilities.aspectRatios[0] || "1:1",
                 resolution:model.defaults?.resolution || model.capabilities.resolutions?.[0] || ""}));
             }}/>
           {workspace.catalog.isError && <button onClick={()=>void workspace.catalog.refetch()}>{labels("retry")}</button>}
@@ -113,7 +113,10 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
             }}>{t("stage.addSettingSuggestion")}</button>
             <button type="button" onClick={()=>setSuggestion("")}>{labels("close")}</button>
           </div>}
-          {coverLabel ? <ol>{draft.references.map(ref=><li key={ref.id}>{ref.name}</li>)}</ol> : <ReferenceEditor references={draft.references} max={currentModel?.capabilities.maxReferenceImages || 0}
+          {session.openingFrame ? <section><h3>{t("openingFrame.inputs")}</h3><ol>{draft.references.map((ref,index)=><li key={index}>
+            {referenceUrl(ref) && <button type="button" onClick={()=>setZoom(referenceUrl(ref))}><MediaImage src={referenceUrl(ref)} alt={ref.name} style={{width:64,height:48,objectFit:"contain"}}/></button>}
+            {" "}{ref.name}{ref.status!=="ready" && <p role="alert">{t("openingFrame.missing")}</p>}
+          </li>)}</ol></section> : coverLabel ? <ol>{draft.references.map(ref=><li key={ref.id}>{ref.name}</li>)}</ol> : <ReferenceEditor references={draft.references} max={currentModel?.capabilities.maxReferenceImages || 0}
             supported={currentModel?.capabilities.imageReferences || false}
             upload={(file,role)=>void workspace.upload(file,role)} inspect={item=>setZoom(referenceUrl(item))}
             remove={id=>setDraft(value=>({...value,references:value.references.filter(item=>item.id!==id)}))}/>}
@@ -138,7 +141,7 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
           {(localError || saveError || issue) && <p role="alert">{localError || saveError || issue}</p>}
         </fieldset>
         <div className="story-looksheet-previews">
-          <figure><figcaption>{t("storyCast.currentImage")}</figcaption>
+          <figure><figcaption>{t(session.openingFrame?"openingFrame.current":"storyCast.currentImage")}</figcaption>
             {reference ? <button className="story-full-preview" aria-label={labels("expand")} onClick={()=>setZoom(reference.imageUrl)}>
               <MediaImage src={reference.imageUrl} alt={name}/></button> : <p>{t("storyCast.noImage")}</p>}
             {reference && sceneTools && <button type="button" disabled={locked || !currentModel?.capabilities.imageReferences
@@ -158,9 +161,9 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
                 sceneTools.reviewLatest();
               }}>{t("stage.keepResultAfterReview")}</button>
             </div>}
-            {!sceneTools && !coverLabel && <small>{t(outfitMode?"storyCast.outfitLibrary.imageImpact":"storyCast.imageImpact")}</small>}
+            {!sceneTools && !coverLabel && !session.openingFrame && <small>{t(outfitMode?"storyCast.outfitLibrary.imageImpact":"storyCast.imageImpact")}</small>}
             <button className="primary" disabled={locked || needsReview} onClick={()=>void apply()}>
-              {saving && <ProcessingSpinner/>}{coverLabel ?? sceneTools?.useImageLabel ?? t(outfitMode?"storyCast.outfitLibrary.useImage":"storyCast.useImage")}
+              {saving && <ProcessingSpinner/>}{coverLabel ?? sceneTools?.useImageLabel ?? t(session.openingFrame?"openingFrame.use":outfitMode?"storyCast.outfitLibrary.useImage":"storyCast.useImage")}
             </button>
           </figure>}
         </div>

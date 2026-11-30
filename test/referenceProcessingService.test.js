@@ -117,6 +117,27 @@ test('Cinematic Scene stills order Environment before Character Looks', async ()
   assert.deepEqual(context.referenceRoleManifest.map(reference => reference.index), [1, 2, 3]);
 });
 
+test('opening still preserves the shot manifest order across repeated roles and refuses unknown capacity', async () => {
+  const service = new ReferenceProcessingService({
+    policyRegistry,
+    processorRegistry: { async process(input) {
+      return {sourceAssetId: input.slotId, imageUrl: input.value, contentFingerprint: input.slotId,
+        processorIds: [], processorVersions: {}, fallback: false};
+    } }
+  });
+  const context = {selections:{}, imageReferences:{}, openingFrameReferences:[
+    {role:'environment_reference',imageUrl:'/outputs/inn.png'},
+    {role:'character_reference',imageUrl:'/outputs/first.png'},
+    {role:'character_reference',imageUrl:'/outputs/second.png'}
+  ]};
+  const options = {actorContext:{userId:'usr_test'},providerId:'gemini',modelId:'model'};
+  await assert.rejects(service.processContext(context,{...options,modelConfig:{capabilities:{}}}),
+    error=>error.code==='reference_capacity_exceeded');
+  const result = await service.processContext(context,{...options,modelConfig:{capabilities:{maxReferenceImages:3}}});
+  assert.deepEqual(result.providerPlan.orderedReferences.map(ref=>ref.slots[0]),
+    ['opening_frame_0','opening_frame_1','opening_frame_2']);
+});
+
 test('Fashion compiles an ordered Template, Character and Outfit authority brief', async () => {
   const service = new ReferenceProcessingService({
     policyRegistry,

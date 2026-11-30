@@ -648,6 +648,48 @@ test('Story prompt variants survive a reload independently and only save against
     framed.references.map(({number,name,role,assetId})=>({number,name,role,assetId})));
 });
 
+test('video writer inspects the approved opening before dispatch and keeps its location reference distinct', async t => {
+  const {service,project,repository} = await fixture(t);
+  const created = await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:'frame-scene'},actor);
+  const manual = await service.createManualShot(project.id,created.scene.id,{expectedVersion:created.project.version,idempotencyKey:'frame-shot'},actor);
+  const setFrame = assetId => repository.mutateForActor(project.id,actor,record=>{
+    record.scenes[0].approvedEnvironmentSource = {assetId:'location',contentHash:'b'.repeat(64),imageUrl:'/location.png'};
+    record.scenes[0].shots[0].approvedStoryboardSource = {assetId,contentHash:'a'.repeat(64),imageUrl:'/'+assetId+'.png'};
+    return record;
+  });
+  let available=true, dispatches=0;
+  service.storyboardAssetService={async sceneImageForShotPlanning(source, requester){
+    assert.equal(requester,actor);
+    if (!available) throw new Error('private disk details');
+    return {mimeType:'image/jpeg',data:source.assetId};
+  }};
+  service.fullStoryService.translateStoryPrompt = async (_source,_cues,_settings,_findings,_context,narrative,_scope,images) => {
+    assert.deepEqual(images.map(image=>image.data),['approved','location']);
+    assert.equal(narrative.openingFrameImage.referenceNumber,2);
+    assert.equal(narrative.openingFrameImage.inputImageNumber,1);
+    assert.equal(narrative.sceneLooksheetImages[0].inputImageNumber,2);
+    return {text:'Keep the subject on frame left.',reviewNotes:['Check the intended eyeline.']};
+  };
+  service.fullStoryService.refineStoryPrompt = async (_draft,_source,_settings,context,images) => {
+    assert.equal(context.narrative.openingFrameImage.referenceNumber,2);
+    assert.deepEqual(images.map(image=>image.data),['approved']);
+    return {text:'Retain the opening eyeline.',reviewNotes:[]};
+  };
+  const run = (revision,options={})=>service.proposeShots(project.id,created.scene.id,{
+    expectedVersion:revision,purpose:'translate_shot_prompt',template:'seedance',targetShotId:manual.shot.id,...options
+  },actor,{beforeDispatch:()=>dispatches++});
+  const framed = await setFrame('approved');
+  const result = await run(framed.version);
+  assert.deepEqual(result.storyPacket.reviewNotes,['Check the intended eyeline.']);
+  await run(framed.version,{refineDraft:result.storyPacket.text});
+  const changed = await setFrame('replacement');
+  const refreshed = await service.prepareShotWriter(project.id,created.scene.id,manual.shot.id,actor,{storyPrompt:true,template:'seedance'});
+  assert.notEqual(refreshed.storyPacket.sourceFingerprint,result.storyPacket.sourceFingerprint);
+  available=false;
+  await assert.rejects(run(changed.version),{code:'cinematic_storyboard_source_unavailable'});
+  assert.equal(dispatches,2);
+});
+
 test('single Shot preview leaves the scene intact until the edited draft is saved', async t => {
   const {service,project} = await fixture(t);
   const created = await service.createManualScene(project.id,{expectedVersion:project.version,idempotencyKey:'preview-scene'},actor);

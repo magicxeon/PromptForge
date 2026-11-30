@@ -39,7 +39,7 @@ import {
   type ImageIntent,
 } from "../state/imageDraft";
 
-export function useImageWorkspace(session?: {scope:string; initialDraft:ImageDraft; replaceReferenceOutfit?:boolean;
+export function useImageWorkspace(session?: {scope:string; initialDraft:ImageDraft; replaceReferenceOutfit?:boolean; openingFrame?:boolean;
   saveDraft?:boolean; sourceVersion?:string; restorePrompt?:(prompt:string)=>string}) {
   const creditsEnabled = useWorkspaceCredits();
   const { actor, identityScope, isLoading } = useActor();
@@ -143,8 +143,8 @@ export function useImageWorkspace(session?: {scope:string; initialDraft:ImageDra
         (item) =>
           item.provider.id === catalog.data.defaultProvider &&
           item.model.id === item.provider.defaultModel &&
-          !imageModelUnavailableReason(item.model, draft.references.length, null, creditsEnabled),
-      ) || choices.find((item) => !imageModelUnavailableReason(item.model, draft.references.length, null, creditsEnabled));
+          !imageModelUnavailableReason(item.model, draft.references.length, session?.openingFrame ? draft.ratio : null, creditsEnabled),
+      ) || choices.find((item) => !imageModelUnavailableReason(item.model, draft.references.length, session?.openingFrame ? draft.ratio : null, creditsEnabled));
     if (first)
       setDraft((value) => ({
         ...value,
@@ -160,7 +160,7 @@ export function useImageWorkspace(session?: {scope:string; initialDraft:ImageDra
           first.model.capabilities.resolutions?.[0] ||
           "",
       }));
-  }, [catalog.data, draft.provider, draft.references.length, creditsEnabled]);
+  }, [catalog.data, draft.provider, draft.references.length, draft.ratio, session?.openingFrame, creditsEnabled]);
   const request = useMemo<GenerationRequestDraft>(
     () => ({
       provider: draft.provider,
@@ -175,13 +175,18 @@ export function useImageWorkspace(session?: {scope:string; initialDraft:ImageDra
       generationMode: "playground",
       generationSurface: "playground",
       ...(replaceReferenceOutfit ? {characterReferenceOutfitBehavior:"replaceable" as const} : {}),
-      references: Object.fromEntries(
+      ...(session?.openingFrame ? {openingFrameReferences:draft.references.filter(ref=>ref.status==="ready").map(ref=>({
+        role:ref.role==="character_reference" ? "character_reference" as const :
+          ref.role==="style_reference" ? "environment_reference" as const : "pose_reference" as const,
+        imageUrl:referenceUrl(ref) || ""
+      }))} : {}),
+      references: session?.openingFrame ? {} : Object.fromEntries(
         draft.references
           .filter((ref) => ref.status === "ready")
           .map((ref) => [ref.role, referenceUrl(ref)]),
       ),
     }),
-    [draft, selected?.model, replaceReferenceOutfit],
+    [draft, selected?.model, replaceReferenceOutfit, session?.openingFrame],
   );
   const requestKey = JSON.stringify(request);
   const [settledKey, setSettledKey] = useState(requestKey);

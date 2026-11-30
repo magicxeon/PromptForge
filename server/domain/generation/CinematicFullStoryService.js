@@ -56,15 +56,15 @@ export class CinematicFullStoryService {
       model:policy.model, reasoningEffort:policy.reasoningEffort,
       maxOutputTokens:policy.maxOutputTokens, timeoutMs:policy.longFormTimeoutMs || policy.timeoutMs
     });
-    return {text:verifySequenceCoverage(render(result?.translations,spokenLanguage),sceneContext), reviewNotes:sceneContext ? result?.reviewNotes : undefined, provenance:{...policy.skillProvenance,provider:policy.provider,
+    return {text:verifySequenceCoverage(render(result?.translations,spokenLanguage),sceneContext), reviewNotes:sceneContext || narrative?.openingFrameImage ? result?.reviewNotes : undefined, provenance:{...policy.skillProvenance,provider:policy.provider,
       model:policy.model,responseId:result?.responseId || null,usage:normalizeWritingUsage(result?.usage)}};
   }
 
-  async refineStoryPrompt(draft, source, settings, context) {
+  async refineStoryPrompt(draft, source, settings, context, sceneImages = []) {
     const plan = planStoryPromptRefinement(draft);
     const policy = this.#policy(settings,"shots",source, context?.scope === 'sequence' ? 'merge_shot_prompt' : 'shots');
     const result = await this.providerFactory(policy).refineStoryPrompt({
-      lines:plan.lines, source, context:{...context,...policy.skillContext, projectDirection:settings?.direction},
+      lines:plan.lines, source, sceneImage:sceneImages.length ? sceneImages : undefined, context:{...context,...policy.skillContext, projectDirection:settings?.direction},
       model:policy.model, reasoningEffort:policy.reasoningEffort, maxOutputTokens:policy.maxOutputTokens,
       timeoutMs:policy.longFormTimeoutMs || policy.timeoutMs
     });

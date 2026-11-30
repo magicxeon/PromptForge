@@ -347,6 +347,11 @@ export class QueueManager {
       const resolvedOutfitFront = await resolveReferenceForProvider(job.options.outfitReferenceImageFront, job.options.username, referenceAccess);
       const resolvedOutfitBack = await resolveReferenceForProvider(job.options.outfitReferenceImageBack, job.options.username, referenceAccess);
       const resolvedCast = {};
+      for (const [index, row] of (job.options.openingFrameReferences || []).entries()) {
+        const value = await resolveReferenceForProvider(row.imageUrl, job.options.username, referenceAccess);
+        if (!value) throw Object.assign(new Error('An opening frame reference is unavailable.'), {code:'reference_source_unavailable'});
+        resolvedCast[`opening_frame_${index}`] = value;
+      }
       if (job.options.cinematicSceneReference) {
         const reference = await cinematicStoryboardAssetService.resolveSceneReference(job.options.cinematicSceneReference, {
           userId: job.options.payerUserId, username: job.options.username

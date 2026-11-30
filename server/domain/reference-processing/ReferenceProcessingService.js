@@ -101,7 +101,7 @@ export class ReferenceProcessingService {
     });
     const orderedBeforeDispatchRules = orderAndDedupe(
       processedReferences,
-      this.policyRegistry.getReferenceOrder(providerId, modelId, context)
+      context.openingFrameReferences?.length ? [] : this.policyRegistry.getReferenceOrder(providerId, modelId, context)
     );
     const dispatch = applyDispatchRules(
       orderedBeforeDispatchRules,
@@ -109,6 +109,11 @@ export class ReferenceProcessingService {
       context
     );
     const ordered = dispatch.references;
+    if (context.openingFrameReferences?.length && (!Number.isFinite(modelConfig?.capabilities?.maxReferenceImages)
+      || context.openingFrameReferences.some((_, index) => ordered[index]?.slots.length !== 1
+      || ordered[index].slots[0] !== `opening_frame_${index}`))) {
+      throw new ReferenceProcessingError('reference_capacity_exceeded', 'This model cannot preserve every opening frame reference in order.', 400);
+    }
     if (context.cinematicSceneReference && (!Number.isFinite(modelConfig?.capabilities?.maxReferenceImages)
       || !ordered.some(row => row.slots.includes('cinematic_environment')))) {
       throw new ReferenceProcessingError('reference_capacity_exceeded', 'This model cannot preserve the Scene environment reference.', 400);

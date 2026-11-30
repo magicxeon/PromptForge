@@ -1,6 +1,9 @@
 .story-prompt-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:.75rem; }
 .story-prompt-heading button { display:grid; place-items:center; flex:0 0 2.75rem; height:2.75rem; padding:0; }
 .story-prompt-formats { display:flex; flex-wrap:wrap; gap:.4rem; }
+.story-opening-frame-actions { display:grid; gap:.65rem; padding:1rem; background:var(--accent-soft, #e9f1eb); border-radius:.75rem; }
+.story-opening-frame-actions :is(h4,p) { margin:0; }
+.story-opening-frame-actions .story-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
 .story-prompt-formats button[aria-pressed="true"] { background:var(--accent-soft, #e9f1eb); border-color:var(--accent, #347052); }
 .story-prompt-references { display:grid; gap:.45rem; padding-inline-start:1.7rem; }
 .story-prompt-references img { width:3.5rem; height:2.5rem; object-fit:contain; vertical-align:middle; margin-inline-end:.55rem; }
