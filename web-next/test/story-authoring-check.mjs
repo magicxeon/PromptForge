@@ -189,6 +189,8 @@ browserChecks: try {
       await page.setViewportSize({width,height:900});
       assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
     }
+    await modal.getByRole("button",{name:"Prepare prompt and open image generator",exact:true}).waitFor();
+    await modal.getByRole("button",{name:"Platform captions",exact:true}).click();
     await modal.getByRole("button",{name:"TikTok",exact:true}).click();
     await modal.getByRole("textbox").fill("Who left the letter?");
     const saved=page.waitForResponse(r=>r.request().method()==="PATCH" && r.url().includes("/episode-publication"));

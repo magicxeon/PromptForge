@@ -1,5 +1,7 @@
 {
   "publication": {
+    "prepareGenerator": "เตรียมพรอมป์และเปิดตัวสร้างภาพ",
+    "openGenerator": "เปิดตัวสร้างภาพปก",
     "title": "ปกและคำโปรยประจำตอน",
     "close": "ปิด",
     "cover": "หน้าปก",

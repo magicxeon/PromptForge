@@ -1,5 +1,7 @@
 {
   "publication": {
+    "prepareGenerator": "Prepare prompt and open image generator",
+    "openGenerator": "Open cover image generator",
     "title": "EP cover and captions",
     "close": "Close",
     "cover": "Cover",

@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {ImagePlus, Image as ImageIcon, Captions, Sparkles} from "lucide-react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {useTranslation} from "react-i18next";
 import type {CinematicProject} from "../../../../web/src/features/cinematic/schemas/cinematicSchemas";
@@ -52,15 +53,18 @@ export function EpisodePublicationDialog({project,cast,episodeNumber,close}:{
     await cache.invalidateQueries({queryKey:storyKeys.project(identityScope,project.id)});
     setNotice(p("saved"));
   }
-  async function propose(){
+  async function propose(openAfter=false){
     if(!record)return;
     const result=await writePublication(project.id,tab,{expectedVersion:record.version,language,sceneId:sceneId||undefined,
       references:tab==="cover"?selected.map(({role,label})=>({role,label})):undefined,instruction});
-    if("concept" in result)setIdea(result);
+    if("concept" in result){
+      setIdea(result);
+      if(openAfter && result.sourceRevisionId===record.sourceRevisionId)openGenerator();
+    }
     else if(tab!=="cover")setCopy(prev=>({...prev,[tab]:{...result,language}}));
   }
   function openGenerator(){
-    if(!idea || invalidRefs)return;
+    if(invalidRefs)return;
     try{
       const available:ImageReference["role"][]=["character_reference","face_reference","outfit_front","pose_reference","outfit_back","style_reference"];
       const refs=selected.map(ref=>{
@@ -74,12 +78,12 @@ export function EpisodePublicationDialog({project,cast,episodeNumber,close}:{
   return <Dialog label={p("title")} onClose={()=>{if(!busy&&!generator)close();}}>
     <div className="story-dialog story-publication"><header className="story-bar">
       <div><h2>{p("title")}</h2><strong>{title}</strong></div><button disabled={busy} onClick={close}>{p("close")}</button></header>
-      <nav className="story-actions" aria-label={p("title")}>{(["cover","captions"] as const).map(key=>
-        <button key={key} aria-pressed={key==="cover"?tab==="cover":tab!=="cover"} disabled={busy} onClick={()=>{setTab(key==="cover"?"cover":lastPlatform);setNotice("");setError("");}}>{p(key)}</button>)}</nav>
+      <nav className="publication-tabs" aria-label={p("title")}>{(["cover","captions"] as const).map(key=>
+        <button key={key} aria-pressed={key==="cover"?tab==="cover":tab!=="cover"} disabled={busy} onClick={()=>{setTab(key==="cover"?"cover":lastPlatform);setNotice("");setError("");}}>{key==="cover"?<ImageIcon size={17}/>:<Captions size={17}/>} {p(key)}</button>)}</nav>
       {query.isPending && <p role="status"><ProcessingSpinner/> {p("loading")}</p>}
       {query.isError && <p role="alert">{query.error.message} <button onClick={()=>void query.refetch()}>{p("retry")}</button></p>}
       {record && <fieldset disabled={busy} className={tab==="cover"?"publication-columns":"publication-copy"}>
-        {tab==="cover"?<><section>
+        {tab==="cover"?<><div className="publication-stack"><section className="publication-panel">
           <label>{p("scene")}<select value={sceneId} onChange={e=>{setSceneId(e.target.value);setSelection(undefined);setIdea(undefined);}}>
             <option value="">{p("noScene")}</option>{project.scenes.map(s=><option value={s.id} key={s.id}>{s.title}</option>)}</select></label>
           <h3>{p("references")}</h3>
@@ -88,13 +92,15 @@ export function EpisodePublicationDialog({project,cast,episodeNumber,close}:{
               setSelection(e.target.checked?[...selected.map(x=>x.id),ref.id]:selected.filter(x=>x.id!==ref.id).map(x=>x.id));setIdea(undefined);}}/>
             {ref.url && <MediaImage src={ref.url} alt=""/>}<span>{selected.some(x=>x.id===ref.id)&&<b>{selected.findIndex(x=>x.id===ref.id)+1}. </b>}{ref.label}{!ref.url && <small>{p("missing")}</small>}</span></label>)}</div>
           {invalidRefs && <p role="alert">{p("refError")}</p>}
-          <label>{p("instruction")}<textarea value={instruction} onChange={e=>setInstruction(e.target.value)}/></label>
-          <button disabled={invalidRefs} onClick={()=>void perform(propose)}>{p("createIdea")}</button>
-          {idea && <><h3>{idea.concept}</h3><label>{p("prompt")}<textarea rows={7} value={idea.prompt} onChange={e=>setIdea({...idea,prompt:e.target.value})}/></label>
-            <button className="primary" disabled={!idea.prompt.trim()||invalidRefs||idea.sourceRevisionId!==record.sourceRevisionId} onClick={openGenerator}>{p("generate")}</button></>}
-        </section><section><h3>{p("approved")}</h3>{cover?<><EpisodeCoverPreview image={cover.imageUrl} title={title}/>
-          {cover.sourceRevisionId!==record.sourceRevisionId && <p>{p("stale")}</p>}</>:<p>{p("empty")}</p>}</section></>:
-        <section><div className="story-actions" role="group" aria-label={p("captions")}>{(["facebook","tiktok"] as const).map(key=>
+        </section><section className="publication-panel"><h3>{p("generate")}</h3>
+          <label>{p("instruction")}<textarea rows={2} value={instruction} onChange={e=>{setInstruction(e.target.value);setIdea(undefined);}}/></label>
+          {idea && <><strong>{idea.concept}</strong><label>{p("prompt")}<textarea rows={7} value={idea.prompt} onChange={e=>setIdea({...idea,prompt:e.target.value})}/></label></>}
+          <div className="story-actions"><button className="primary" disabled={invalidRefs||Boolean(idea&&(!idea.prompt.trim()||idea.sourceRevisionId!==record.sourceRevisionId))}
+            onClick={()=>idea?openGenerator():void perform(()=>propose(true))}><ImagePlus size={17}/> {p(idea?"openGenerator":"prepareGenerator")}</button>
+          <button disabled={invalidRefs} onClick={()=>void perform(propose)}><Sparkles size={16}/> {p("createIdea")}</button></div>
+        </section></div><section className="publication-panel publication-proof"><h3>{p("approved")}</h3>{cover?<><EpisodeCoverPreview image={cover.imageUrl} title={title}/>
+          {cover.sourceRevisionId!==record.sourceRevisionId && <p>{p("stale")}</p>}</>:<div className="publication-placeholder"><ImageIcon size={32}/><p>{p("empty")}</p></div>}</section></>:
+        <section className="publication-panel"><div className="publication-tabs" role="group" aria-label={p("captions")}>{(["facebook","tiktok"] as const).map(key=>
           <button key={key} aria-pressed={tab===key} onClick={()=>{setTab(key);setLastPlatform(key);setNotice("");setError("");}}>{p(key)}</button>)}</div>
           <label>{p("language")}<select value={language} onChange={e=>setLanguage(e.target.value)}>
           <option value="th">ไทย</option><option value="en">English</option></select></label>

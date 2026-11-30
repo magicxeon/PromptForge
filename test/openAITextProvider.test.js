@@ -4,7 +4,11 @@ import { OpenAITextProvider } from '../server/providers/OpenAITextProvider.js';
 
 test('prompt translation requires exactly the supplied slot keys in the provider schema', async () => {
   const provider = new OpenAITextProvider('fixture-key');
-  provider.requestStructured = async ({schema, input}) => {
+  const images = [{mimeType:'image/jpeg',data:'fixture'}];
+  provider.requestStructured = async ({schema, input, sceneImage, instructions}) => {
+    assert.deepEqual(sceneImage,images);
+    assert.deepEqual(input.narrative.sceneLooksheetImages,[{referenceNumber:1,shotNumbers:[1]}]);
+    assert.match(instructions,/panel by position and a visible landmark/);
     const translations = schema.properties.translations;
     assert.equal(translations.additionalProperties,false);
     assert.deepEqual(translations.required,['slot_0','slot_1','slot_2']);
@@ -19,7 +23,8 @@ test('prompt translation requires exactly the supplied slot keys in the provider
       translations:{slot_1:'Mali',slot_0:'At the floating market',slot_2:'回来了。'},reviewNotes:[]
     })}]}]};
   };
-  const result = await provider.translateStoryPrompt({spokenLanguage:'Mandarin Chinese',sceneContext:{},slots:[
+  const result = await provider.translateStoryPrompt({spokenLanguage:'Mandarin Chinese',sceneContext:{},sceneImage:images,
+    narrative:{sceneLooksheetImages:[{referenceNumber:1,shotNumbers:[1]}]},slots:[
     {id:0,role:'direction',source:'ตลาดน้ำ'}, {id:1,role:'reference_label',source:'มะลิ'}, {id:2,role:'dialogue',source:'回来了。'}
   ]});
   assert.deepEqual(result.translations,[{id:1,text:'Mali'},{id:0,text:'At the floating market'},{id:2,text:'回来了。'}]);

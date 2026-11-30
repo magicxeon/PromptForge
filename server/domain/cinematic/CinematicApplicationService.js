@@ -1143,7 +1143,7 @@ export class CinematicApplicationService {
     return {project, scene:project.scenes.find(scene => scene.id === sceneId)};
   }
 
-  async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext,selectedShotPrompts) {
+  async writeStoryPrompt(input,project,scene,shots,source,cues,findings,beforeDispatch,actorContext,selectedShotPrompts,references = []) {
     const context = scenePromptContext(scene,shots,input.language);
     const episode = await this.episodeWritingContext(project,actorContext);
     const narrative = { ...episode, currentChapter: project.chapterStory || null,
@@ -1176,9 +1176,19 @@ export class CinematicApplicationService {
         ...context,narrative,template:input.template, scope:shots.length > 1 ? 'sequence' : 'shot'
       });
     }
+    const sceneImages = [];
+    const locations = sceneEnvironmentSources(scene);
+    for (const ref of references.filter(ref => ref.role === 'location')) {
+      const location = locations.find(item => item.assetId === ref.assetId);
+      const image = await this.storyboardAssetService.sceneImageForShotPlanning(location, actorContext);
+      const shotNumbers = shots.flatMap(({id}, index) =>
+        shotEnvironmentSource(scene, scene.shots.find(shot => shot.id === id))?.assetId === ref.assetId ? [index + 1] : []);
+      (narrative.sceneLooksheetImages ??= []).push({referenceNumber:ref.number, shotNumbers});
+      sceneImages.push(image);
+    }
     await beforeDispatch?.();
     return this.fullStoryService.translateStoryPrompt(source,cues,writingSettings,findings,
-      input.template === 'seedance' ? context : undefined,narrative,shots.length > 1 ? 'sequence' : 'shot');
+      input.template === 'seedance' ? context : undefined,narrative,shots.length > 1 ? 'sequence' : 'shot',sceneImages);
   }
 
   async proposeShots(projectId, sceneId, input, actorContext, { beforeDispatch } = {}) {
@@ -1212,7 +1222,7 @@ export class CinematicApplicationService {
         ? compileMergedStoryPrompt({...project, writingSettings:withStorySkillOverride(project.writingSettings,input.skillIdsOverride)},scene,input.shotIds,input.template)
         : packet;
       const {text,provenance,reviewNotes} = await this.writeStoryPrompt(input,project,scene,packet.shots,
-        writingPacket.text,packet.cues,packet.findings,beforeDispatch,actorContext,selectedShotPrompts);
+        writingPacket.text,packet.cues,packet.findings,beforeDispatch,actorContext,selectedShotPrompts,packet.references);
       return {template:packet.template,shots:packet.shots,references:packet.references,sourceFingerprint:packet.sourceFingerprint,
         maximumPromptCharacters:cinematicWorkflowPolicy.authoring.videoPromptMaximumCharacters,
         text:normalizeMergedStoryReferences(text),provenance,reviewNotes};
@@ -1228,7 +1238,7 @@ export class CinematicApplicationService {
         throw new CinematicError('cinematic_opening_frame_required','Choose an opening frame first.',400);
       }
       const {text,provenance,reviewNotes} = await this.writeStoryPrompt(input,project,project.scenes.find(item=>item.id===sceneId),
-        [{id:input.targetShotId}],prepared.storyPacket?.text ?? prepared.storyPrompt,prepared.dialogue.cues,prepared.dialogue.findings,beforeDispatch,actorContext);
+        [{id:input.targetShotId}],prepared.storyPacket?.text ?? prepared.storyPrompt,prepared.dialogue.cues,prepared.dialogue.findings,beforeDispatch,actorContext,undefined,prepared.storyPacket?.references);
       if (prepared.storyPacket) Object.assign(prepared.storyPacket,{text,reviewNotes});
       else prepared.storyPrompt = text;
       return {...prepared,provenance};
