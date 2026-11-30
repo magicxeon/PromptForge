@@ -2157,7 +2157,14 @@ export class CinematicApplicationService {
   async approveStoryboardSource(projectId, shotId, input, actorContext) {
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     let approvedAsset;
-    if (input.sourceType === 'faceless_previs') {
+    if (input.sourceType === 'uploaded_reference') {
+      const project = await this.getProject(projectId, actorContext);
+      if (!findShot(project, shotId)) throw new CinematicError('cinematic_shot_not_found', 'Storyboard Shot not found.', 404);
+      approvedAsset = {
+        ...await this.storyboardAssetService.approveSceneUpload(input.assetId, actorContext),
+        sourceKind: 'uploaded_reference'
+      };
+    } else if (input.sourceType === 'faceless_previs') {
       const project = await this.getProject(projectId, actorContext);
       const located = findShot(project, shotId);
       if (!located) throw new CinematicError('cinematic_shot_not_found', 'Storyboard Shot not found.', 404);
@@ -2241,17 +2248,18 @@ export class CinematicApplicationService {
         });
       }
       const previous = shot.approvedStoryboardSource || null;
+      const assetBackedAttempt = ['uploaded_reference', 'previous_video_last_frame', 'faceless_previs'].includes(approvedAsset.sourceKind);
       let attempt = project.generationAttempts.find(item => (
         item.operation === 'cinematic_storyboard_still'
         && item.shotId === shot.id
-        && (['previous_video_last_frame', 'faceless_previs'].includes(approvedAsset.sourceKind)
+        && (assetBackedAttempt
           ? item.approvedStoryboardAssetVersionId === approvedAsset.assetVersionId
           : item.generationJobId === approvedAsset.sourceJobId)
       ));
       if (attempt) {
         attempt.outputAssetIds = [approvedAsset.assetId];
         attempt.sourceKind = approvedAsset.sourceKind || 'generated_image';
-        if (['previous_video_last_frame', 'faceless_previs'].includes(approvedAsset.sourceKind)) {
+        if (assetBackedAttempt) {
           attempt.outputAsset = { imageUrl: approvedAsset.imageUrl, thumbnailUrl: approvedAsset.thumbnailUrl };
         }
         attempt.approvedStoryboardAssetVersionId = approvedAsset.assetVersionId;
@@ -2272,7 +2280,7 @@ export class CinematicApplicationService {
           generationJobId: approvedAsset.sourceJobId || null,
           sourceKind: approvedAsset.sourceKind || 'generated_image',
           outputAssetIds: [approvedAsset.assetId],
-          ...(['previous_video_last_frame', 'faceless_previs'].includes(approvedAsset.sourceKind)
+          ...(assetBackedAttempt
             ? { outputAsset: { imageUrl: approvedAsset.imageUrl, thumbnailUrl: approvedAsset.thumbnailUrl } } : {}),
           approvedStoryboardAssetVersionId: approvedAsset.assetVersionId,
           sourceFingerprint: approvedAsset.sourceFingerprint,

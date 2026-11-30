@@ -1,7 +1,7 @@
 import {StoryWarnings} from "../StoryWarnings";
 import {useRef, useState} from "react";
 import {formatStoryPromptWholeSeconds,inspectStoryPromptDraft} from "../../../../../server/domain/cinematic/StoryPromptFormatting.js";
-import {Copy, Maximize2, Minimize2, X} from "lucide-react";
+import {Copy, Image as ImageIcon, Images, Maximize2, Minimize2, Upload, X} from "lucide-react";
 import {useQuery} from "@tanstack/react-query";
 import {useTranslation} from "react-i18next";
 import {StoryAppliedSkills,StoryRunSkillPicker,useTakeStoryRunSkills} from "../StoryRunSkills";
@@ -20,7 +20,9 @@ import {ShotArtDirection} from "./ShotArtDirection";
 import {StoryWardrobePicker} from "./StoryWardrobePicker";
 import {PreviousFrameAdvice,previousFrameSuggestions} from "./PreviousFrameAdvice";
 import {StoryPromptReviewDialog,useStoryPromptReview} from "./StoryPromptReview";
-import {OpeningFrameGenerator,supportsOpeningFrameReference} from "../OpeningFrameGenerator";
+import {uploadStoryReference} from "./uploadStorySceneImage";
+import stagingConfig from "./staging-config.json";
+import {MediaImage} from "../../../components/media/MediaImage";
 import "./promptTranslations";
 import "./storyPrompt.css";
 
@@ -43,7 +45,7 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
   const [sourceVersion, setSourceVersion] = useState(project.version);
   const [newFormat, setNewFormat] = useState<Format | null>(null);
   const [picker, setPicker] = useState(false);
-  const [generator, setGenerator] = useState<{packet:NonNullable<Awaited<ReturnType<typeof prepareCinematicShotWriter>>["storyPacket"]>,prompt:string}>();
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const [prepared, setPrepared] = useState<Awaited<ReturnType<typeof prepareCinematicShotWriter>>>();
   const [loadingSaved, setLoadingSaved] = useState(false);
@@ -92,28 +94,6 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
   });
   const stale = project.version !== sourceVersion;
   const needsFrame = format === "flow" && !shot.approvedStoryboardSource;
-  async function openGenerator() {
-    setLoadingSaved(true);
-    setLocalError("");
-    try {
-      const still = format==="still" && prepared ? prepared : await prepareCinematicShotWriter(project.id,scene.id,shot.id,"story","still");
-      let source = still.storyPacket;
-      if (!source?.ready) throw new Error(source?.missingCharacters?.length
-        ? label("missingCharacters",{names:source.missingCharacters.join(", ")}) : t("promptUnavailable"));
-      const previous = shot.storyPromptVariants?.still;
-      let prompt = format==="still" && prepared ? text : previous?.sourceFingerprint===source.sourceFingerprint ? previous.text : "";
-      if (!prompt.trim()) {
-        const draft = await buildCinematicStoryPrompt(project.id,scene.id,shot.id,project.version,"still",language,undefined,takeSkills());
-        if (!draft.storyPacket || draft.storyPacket.sourceFingerprint!==source.sourceFingerprint) throw new Error(t("promptSourceChanged"));
-        source = draft.storyPacket;
-        prompt = draft.storyPacket.text;
-      }
-      if (!prompt.trim() || source.references.some(ref=>!supportsOpeningFrameReference(ref.role))) throw new Error(t("promptUnavailable"));
-      setGenerator({packet:source,prompt});
-    } catch (cause) {
-      if (!(cause instanceof CinematicWritingCancelled)) setLocalError((cause as Error).message || t("promptUnavailable"));
-    } finally { setLoadingSaved(false); }
-  }
   function selectFormat(next: Format) {
     setFormat(next);
     const nextText = (next === "legacy" ? shot.videoPromptOverride : shot.storyPromptVariants?.[next])?.text || "";
@@ -125,16 +105,20 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
   function requestFormat(next: Format) {
     if (text !== savedText) { setNewFormat(next); setLeaving(true); } else selectFormat(next);
   }
-  async function chooseFrame(jobId: string) {
+  async function chooseFrame(source: string | File) {
     setSaving(true);
     let accepted = false;
     try {
       await run(async () => {
+        const selection = typeof source === "string" ? {jobId:source} : {
+          sourceType:"uploaded_reference" as const,
+          assetId:(await uploadStoryReference(source,label("frameFileError"))).referenceId
+        };
         await approveCinematicStoryboardSource(project.id, shot.id, {
-          expectedVersion: project.version, expectedShotVersion: shot.version, idempotencyKey: crypto.randomUUID(), jobId
+          expectedVersion: project.version, expectedShotVersion: shot.version, idempotencyKey: crypto.randomUUID(), ...selection
         });
         const updated = await getCinematicProject(project.id);
-        setSourceVersion(updated.version); setPicker(false); setGenerator(undefined); setLocalError("");
+        setSourceVersion(updated.version); setPicker(false); setLocalError("");
         if (format!=="still") setPrepared(undefined);
         accepted = true;
         return {project: updated};
@@ -246,13 +230,23 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
         onSaved={version=>{setSourceVersion(version);setPrepared(undefined);setCopied(false);setLocalError("");}}/>}
       </div>
       {format!=="legacy" && <section className="story-opening-frame-actions">
-        <h4>{label("still")}</h4>
+        <h4><ImageIcon size={18} aria-hidden="true"/> {label("still")}</h4>
+        {format==="still" && <p>{label("externalFrameHelp")}</p>}
+        {format==="still" && shot.approvedStoryboardSource?.imageUrl &&
+          <figure className="story-opening-current"><MediaImage src={shot.approvedStoryboardSource.imageUrl} alt={t("openingFrame.current")}/><figcaption>{t("openingFrame.current")}</figcaption></figure>}
         {needsFrame && <p>{label("needFrame")}</p>}
         <div className="story-actions">
-          <button disabled={saving || preparing || artDirty || stale || (format!=="still" && text!==savedText)}
-            onClick={()=>void openGenerator()}>{loadingSaved && <ProcessingSpinner/>}{t("openingFrame.generate")}</button>
+          {format!=="still" && <button disabled={saving || preparing || artDirty}
+            onClick={()=>requestFormat("still")}>{label("framePrompt")}</button>}
+          <input type="file" hidden ref={uploadInput} accept={stagingConfig.imageTypes.join(",")} onChange={event=>{
+            const file=event.currentTarget.files?.[0];
+            event.currentTarget.value="";
+            if(file) void chooseFrame(file);
+          }}/>
+          <button disabled={saving || preparing || artDirty || stale || text!==savedText}
+            onClick={()=>uploadInput.current?.click()}>{saving ? <ProcessingSpinner/> : <Upload size={16} aria-hidden="true"/>}{label("uploadFrame")}</button>
           <button disabled={saving || preparing || artDirty || text!==savedText || stale}
-            onClick={() => setPicker(true)}>{label(shot.approvedStoryboardSource ? "replaceFrame" : "chooseFrame")}</button>
+            onClick={() => setPicker(true)}><Images size={16} aria-hidden="true"/>{label(shot.approvedStoryboardSource ? "replaceFrame" : "chooseFrame")}</button>
         </div>
       </section>}
       </section>
@@ -296,10 +290,6 @@ export function ShotPromptDialog({project, scene, shot, skills, run, error, clos
       </div></div>
     </div>
     <StoryPromptReviewDialog {...review}/>
-    {generator && <OpeningFrameGenerator projectId={project.id} sceneId={scene.id} shotId={shot.id} shotTitle={shot.title}
-      prompt={generator.prompt} sourceFingerprint={generator.packet.sourceFingerprint} references={generator.packet.references}
-      aspectRatio={project.writingSettings?.direction?.aspectRatio || project.aspectRatio}
-      currentImageUrl={shot.approvedStoryboardSource?.imageUrl} close={()=>setGenerator(undefined)} save={chooseFrame}/>}
     {picker && <OpeningFramePicker pending={saving} error={error} choose={jobId => void chooseFrame(jobId)} close={() => setPicker(false)}/>}
     {(leaving || blocker.state === "blocked") && <Dialog label={t("unsaved")} onClose={() => { setLeaving(false); setNewFormat(null); blocker.reset?.(); }}>
       <h2>{t("unsaved")}</h2>

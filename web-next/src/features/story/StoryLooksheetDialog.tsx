@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {Image as ImageIcon, Sparkles, X} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import {apiMediaBlob, getIdentitySnapshot, GenerationModelPicker, ProcessingSpinner} from "../../lib/canonical";
 import {MediaImage} from "../../components/media/MediaImage";
@@ -81,9 +82,9 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
   return <Dialog label={title} onClose={()=>{if(!locked)close();}}>
     <div className="story-dialog story-looksheet-dialog" ref={setPortalContainer}>
       <header className="story-bar"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-        <button disabled={locked} onClick={close}>{labels("close")}</button></header>
+        <button className="looksheet-close" aria-label={labels("close")} title={labels("close")} disabled={locked} onClick={close}><X size={20}/></button></header>
       <div className="story-looksheet-grid">
-        <fieldset disabled={locked}>
+        <fieldset className="looksheet-settings" disabled={locked} aria-label={title}>
           <GenerationModelPicker options={options} providerId={draft.provider} modelId={draft.model} portalContainer={portalContainer}
             onChange={({providerId,modelId})=>{
               const model=workspace.models.find(item=>item.provider.id===providerId && item.model.id===modelId)?.model;
@@ -113,9 +114,10 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
             }}>{t("stage.addSettingSuggestion")}</button>
             <button type="button" onClick={()=>setSuggestion("")}>{labels("close")}</button>
           </div>}
-          {session.openingFrame ? <section><h3>{t("openingFrame.inputs")}</h3><ol>{draft.references.map((ref,index)=><li key={index}>
-            {referenceUrl(ref) && <button type="button" onClick={()=>setZoom(referenceUrl(ref))}><MediaImage src={referenceUrl(ref)} alt={ref.name} style={{width:64,height:48,objectFit:"contain"}}/></button>}
-            {" "}{ref.name}{ref.status!=="ready" && <p role="alert">{t("openingFrame.missing")}</p>}
+          {session.openingFrame ? <section><h3>{t("openingFrame.inputs")}</h3><ol className="looksheet-reference-list">{draft.references.map((ref,index)=><li key={ref.id}>
+            <span className="looksheet-reference-number" aria-hidden="true">{index+1}</span>
+            {referenceUrl(ref) && <button type="button" onClick={()=>setZoom(referenceUrl(ref))}><MediaImage src={referenceUrl(ref)} alt={ref.name}/></button>}
+            <span>{ref.name}{ref.status!=="ready" && <small role="alert">{t("openingFrame.missing")}</small>}</span>
           </li>)}</ol></section> : coverLabel ? <ol>{draft.references.map(ref=><li key={ref.id}>{ref.name}</li>)}</ol> : <ReferenceEditor references={draft.references} max={currentModel?.capabilities.maxReferenceImages || 0}
             supported={currentModel?.capabilities.imageReferences || false}
             upload={(file,role)=>void workspace.upload(file,role)} inspect={item=>setZoom(referenceUrl(item))}
@@ -126,8 +128,8 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
             {(workspace.estimate.isError || (!workspace.quoteCurrent && workspace.estimate.data && !workspace.estimate.isFetching)) &&
               <button onClick={()=>void workspace.estimate.refetch()}>{labels("quoteError")}</button>}
           </p>}
-          <div className="story-actions"><button className="primary" disabled={!workspace.canGenerate || active}
-            onClick={()=>void workspace.generate()}>{labels("generate")}</button>
+          <div className="story-actions looksheet-submit"><button className="primary" disabled={!workspace.canGenerate || active}
+            onClick={()=>void workspace.generate()}><Sparkles size={16}/> {labels("generate")}</button>
             {workspace.unresolved && <button disabled={workspace.checking} onClick={()=>void workspace.check()}>{labels("check")}</button>}
           </div>
           {(workspace.busy || workspace.intent) && <p role="status">{(workspace.busy || active) && <ProcessingSpinner/>}
@@ -143,7 +145,7 @@ export function StoryLooksheetDialog({name,title,session,reference,subtitle,clos
         <div className="story-looksheet-previews">
           <figure><figcaption>{t(session.openingFrame?"openingFrame.current":"storyCast.currentImage")}</figcaption>
             {reference ? <button className="story-full-preview" aria-label={labels("expand")} onClick={()=>setZoom(reference.imageUrl)}>
-              <MediaImage src={reference.imageUrl} alt={name}/></button> : <p>{t("storyCast.noImage")}</p>}
+              <MediaImage src={reference.imageUrl} alt={name}/></button> : <p className="looksheet-empty"><ImageIcon size={30} strokeWidth={1.4} aria-hidden="true"/>{t("storyCast.noImage")}</p>}
             {reference && sceneTools && <button type="button" disabled={locked || !currentModel?.capabilities.imageReferences
               || draft.references.length >= currentModel.capabilities.maxReferenceImages
               || draft.references.some(ref=>ref.role==="style_reference")} onClick={()=>void addSceneReference()}>

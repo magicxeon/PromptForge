@@ -454,7 +454,7 @@ const cinematicStoryboardVideoCompatibilitySchema = z.object({
 });
 
 export const cinematicApprovedStoryboardSourceSchema = z.object({
-  sourceKind: z.enum(['previous_video_last_frame', 'faceless_previs']).optional(),
+  sourceKind: z.enum(['previous_video_last_frame', 'faceless_previs', 'uploaded_reference']).optional(),
   parentAssetId: z.string().optional(),
   parentSourceKind: z.string().optional(),
   parentSourceAttemptId: z.string().nullable().optional(),

@@ -1,4 +1,7 @@
 {
+  "framePrompt": "Prepare opening-frame prompt",
+  "uploadFrame": "Upload opening frame for this shot",
+  "externalFrameHelp": "Choose writing skills and build the prompt. Copy it and attach the listed references in order in your image tool. Upload the finished frame here before building the video prompt.",
   "publication": {
     "prepareGenerator": "Prepare prompt and open image generator",
     "openGenerator": "Open cover image generator",

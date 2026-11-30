@@ -346,7 +346,7 @@ export function approveCinematicStoryboardSource(projectId: string, shotId: stri
   expectedVersion: number;
   expectedShotVersion: number;
   jobId?: string;
-  sourceType?: 'previous_video_last_frame' | 'faceless_previs';
+  sourceType?: 'previous_video_last_frame' | 'faceless_previs' | 'uploaded_reference';
   frameAssetId?: string;
   assetId?: string;
   crossSceneConfirmed?: boolean;

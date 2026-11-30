@@ -1306,6 +1306,31 @@ test('Cinematic repository maps legacy storyboarding status to planned', async t
   assert.equal(recovered.status, 'planned');
 });
 
+test('uploaded opening frames are approved by asset ID and replacements retain separate attempts', async t => {
+  const {directory, service} = await fixture({storyboardAssetService: {
+    async approveSceneUpload(assetId, actor) {
+      assert.equal(actor.userId, alice.userId);
+      return {assetId, assetVersionId:assetId, sourceFingerprint:'hash_'+assetId, sourceJobId:null,
+        imageUrl:'/outputs/'+assetId+'.jpg', thumbnailUrl:'/outputs/'+assetId+'.jpg'};
+    }
+  }});
+  t.after(() => fs.rm(directory, {recursive:true, force:true}));
+  const project = await service.createProject(setup, alice);
+  await service.saveStoryPlan(project.id, {expectedVersion:project.version, approved:true, scenes:[
+    {id:'scene', title:'Scene', shots:[{id:'shot', title:'Shot', durationMs:2000, subjectAction:'Look up'}]}
+  ]}, alice);
+  for (const assetId of ['opening-first', 'opening-next']) {
+    const current = await service.getProject(project.id, alice);
+    await service.approveStoryboardSource(project.id, 'shot', {expectedVersion:current.version,
+      expectedShotVersion:current.scenes[0].shots[0].version || 1, sourceType:'uploaded_reference',
+      assetId, idempotencyKey:'approve-'+assetId}, alice);
+  }
+  const current = await service.getProject(project.id, alice);
+  assert.equal(current.scenes[0].shots[0].approvedStoryboardSource.assetId, 'opening-next');
+  assert.deepEqual(current.generationAttempts.map(item=>[item.sourceKind,item.status]),
+    [['uploaded_reference','superseded'],['uploaded_reference','approved']]);
+});
+
 test('Storyboard source approval is idempotent and replacement stales only dependent work', async t => {
   const { directory, service } = await fixture();
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

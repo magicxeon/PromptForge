@@ -2,11 +2,11 @@
 
 ### ภาพเปิดประจำช็อตและการนำไปสร้างพรอมป์วิดีโอ
 
-สถานะ: เพิ่มการสร้างและยืนยันภาพเปิดในหน้าพรอมป์ช็อตแล้ว รวมถึงการอ่านภาพที่ยืนยันเมื่อสร้างพรอมป์วิดีโอใหม่ รอตรวจคุณภาพภาพและการเคลื่อนไหวด้วยงานจริง
+ลำดับงานของผู้ใช้คือเตรียมพรอมป์และรายการภาพอ้างอิง สร้างภาพด้วยเครื่องมือภายนอก แล้วอัปโหลดภาพที่เลือกกลับมาให้ช็อต
 
-1. ในหน้าพรอมป์ช็อต ให้ส่วน **ภาพเปิดช็อต** มีสองทางเลือก คือเลือกภาพเดิม หรือสร้างภาพจากช็อตนี้ เปิดตัวสร้างภาพภายในหน้าต่างเดิมพร้อมพรอมป์ภาพนิ่งที่แก้ไขได้ ใช้เหตุการณ์ ณ จังหวะแรกของช็อต มุมกล้อง การจัดวางตัวละคร และแสงที่กำหนดไว้
+1. แท็บภาพเปิดสร้างเฉพาะข้อความด้วยทักษะงานช็อตที่เลือก ให้คัดลอกและบันทึกพรอมป์ได้ โดยคำนึงถึงเหตุการณ์ ณ จังหวะแรก มุมกล้อง ตำแหน่งตัวละคร และแสง
 2. แสดง looksheet ที่จะส่งจริงก่อนสร้างภาพ เรียงภาพสถานที่แล้วตามด้วยตัวละครที่ปรากฏ ใช้ชุดที่เลือกสำหรับช็อตหรือชุดประจำซีน หาก looksheet มีหลายมุม ให้ระบุมุมที่ใช้และรายละเอียดที่ยึดจากมุมนั้น ผลลัพธ์เป็นภาพถ่ายสมจริงหนึ่งเฟรมตามสัดส่วนโปรเจกต์ ใช้คลิปใน `_temp/example-open-shot` เป็นตัวอย่างการสื่อระยะภาพ องค์ประกอบ และแสง ตัวหนังสือ กรอบฟิล์ม และหน้าสาธิตในคลิปเป็นส่วนของสื่อสอน
-3. เมื่อได้ภาพ ให้ดูตัวอย่าง สร้างใหม่ หรือกด **ใช้เป็นภาพเปิดของช็อตนี้** การยืนยันจึงผูกภาพกับช็อตและเปิดกลับมาดูได้ ภาพเดิมยังใช้ได้ระหว่างทดลองสร้างภาพใหม่
+3. อัปโหลดภาพเปิดจากเครื่องหรือเลือกภาพเดิมจากประวัติ ผูกภาพที่ตรวจสอบแล้วกับช็อตที่เปิดอยู่ หากอัปโหลดไม่สำเร็จให้คงภาพเดิมไว้
 4. ในส่วน **พรอมป์วิดีโอ** ด้านล่าง เมื่อสร้างหรือสร้างใหม่ ให้ AI อ่านภาพเปิดที่ยืนยันจริง และใช้สิ่งที่มองเห็น เช่น ตำแหน่งคน มือที่ถือของ ทิศสายตา ระยะกล้อง และทิศแสง เขียนสภาพเริ่มต้นเป็นภาษาอังกฤษ แล้วเดินเหตุการณ์ต่อจากเฟรมนั้นตามบท บทพูดใช้ภาษาที่ตั้งไว้ หากภาพขัดกับสาระของช็อต ให้ชี้จุดขัดแย้งให้ผู้ใช้ทบทวน
 5. แสดงภาพย่อและหน้าที่ “ภาพเปิดช็อต” ในรายการภาพแนบให้ตรงกับพรอมป์และช่องที่ปลายทางรองรับ เมื่อเปลี่ยนภาพ ให้ระบุว่าพรอมป์ที่บันทึกไว้ใช้ภาพเดิมและเปิดให้สร้างใหม่ หากอ่านภาพล้มเหลวให้แจ้งและลองใหม่ได้ หากผู้ใช้ไม่ได้เลือกภาพเปิด ยังสร้างพรอมป์จากบทช็อตได้
 
@@ -693,4 +693,8 @@ Shot and merged prompt drafting must inspect the selected location looksheets us
 ### Episode publication workspace layout
 
 In the saved episode workspace, group scene and looksheet selection, cover prompt preparation and image generation, approved artwork, and platform captions by task. Keep the image-generator entry visible before a prompt exists. On first use prepare the episode prompt, open the existing image generator with ordered references, and let the user review the prompt and model before rendering. Only explicit acceptance replaces the saved cover. Stack the panels at narrow widths.
+
+### Opening-frame workspace presentation
+
+Group the still prompt, ordered looksheet references and external frame upload in the shot workflow. Make the accepted frame inspectable. In Story image-generation dialogs, distinguish editable settings, current reference and generated artwork at desktop and narrow widths. Keep image generation an explicit action in the workflows that support it.
 

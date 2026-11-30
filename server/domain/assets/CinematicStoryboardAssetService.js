@@ -83,7 +83,10 @@ export class CinematicStoryboardAssetService {
     }
     const asset = await this.assetRepository.findByIdForOwner(assetId,actorContext.userId);
     if (!isStorySceneUpload(asset,actorContext.userId)) throw sourceError('cinematic_scene_source_unavailable','The scene image is unavailable.',404);
-    await verifyStoryboardAssetContent(asset,{outputsDirectory:this.outputsDirectory});
+    await loadVerifiedStoryboardAssetContent(asset, {
+      outputsDirectory: this.outputsDirectory,
+      maximumBytes: cinematicWorkflowPolicy.authoring.sceneLooksheetForWriting.maximumSourceBytes
+    });
     return {...toApprovedSource(asset),sourceJobId:null};
   }
 
