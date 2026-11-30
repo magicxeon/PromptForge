@@ -685,6 +685,17 @@ Each saved merged prompt row offers a direct copy action for the same formatted 
 - ลำดับพัฒนาและทดสอบคือ (1) ตรวจเลขตอนกับรายการซีนทั้งโปรเจกต์ใหม่และโปรเจกต์ที่เริ่ม EP3 (2) ตรวจพรอมป์กับภาพที่ส่งจริงผ่านผู้ให้บริการจำลอง รวมกรณีชุดเฉพาะซีน ภาพขาด และสร้างไม่สำเร็จ (3) ตรวจบันทึกปก ส่งออก และแก้คำโปรยแยกแพลตฟอร์ม (4) สลับ EP แล้วกลับมาตรวจข้อมูลทั้งสองตอน
 - เดสก์ท็อปวางตัวเลือกและพรอมป์ข้างภาพตัวอย่าง มือถือวางเรียงแนวตั้ง เปิดและปิดหน้าต่างด้วยคีย์บอร์ดได้ ตรวจข้อความไทย/อังกฤษ ชื่อยาว และการเข้าถึงปุ่มสร้าง บันทึก และดาวน์โหลดที่ขนาดมือถือ แท็บเล็ต และเดสก์ท็อป
 
+### จังหวะกล้องตามอารมณ์ของซีนและช็อต
+
+สถานะ: บันทึกข้อกำหนด รอพัฒนา
+
+1. **วางซีน** ระบุจุดสนใจแรกของคนดู จังหวะที่อารมณ์หรือความสนใจเปลี่ยน และภาพที่จะส่งต่อให้ช็อตถัดไป ใช้บท การแสดง และตำแหน่งตัวละครเป็นหลัก แนวหนังเดียวกันจึงใช้จังหวะกล้องต่างกันได้ตามเหตุการณ์
+2. **เสนอหรือแก้ช็อต** ใช้หัวข้อ **กล้อง** เดิม เขียนเป็นภาษาไทยให้เห็นภาพตั้งต้น เหตุการณ์ที่เป็นสัญญาณให้กล้องเคลื่อนหรือค้าง และองค์ประกอบภาพตอนจบ เลือกการเคลื่อนหลักที่ทำได้ในเวลาช็อต หรือค้างภาพเพื่อให้คนดูทันเห็นปฏิกิริยา ให้คำกำกับที่ผู้ใช้ระบุเองมีลำดับสูงสุด แยกกรณีเว้นช่องกล้องออกจากกรณีที่ผู้ใช้ตั้งใจสั่งให้กล้องนิ่ง
+3. **สร้างและเกลาพรอมป์** First Frame ใช้องค์ประกอบ ณ เวลาเริ่มช็อต ส่วนพรอมป์ Cinematic ถ่ายทอดจังหวะกล้องที่อนุมัติเป็นภาษาอังกฤษ โดยคงบทพูดในภาษาที่ตั้งไว้ พรอมป์รวมต้องรักษาจังหวะของแต่ละช็อตตามเวลารวม และตรวจทิศสายตา ฝั่งกล้อง ทิศการเคลื่อน และจุดตัดระหว่างช็อต คำกำกับในส่วนกล้องและไทม์ไลน์ต้องสอดคล้องกันหลังเกลาพรอมป์
+4. **งานเดิม** ใช้คำสั่งเสนอแก้ช็อตเดิมเพื่อให้ผู้เขียนเปรียบเทียบและยืนยันเฉพาะช็อตที่เลือก การเปิดโปรเจกต์หรือดูข้อเสนอคงช็อตและพรอมป์ที่บันทึกไว้จนกว่าผู้ใช้จะยืนยันการแก้ไข
+
+**เกณฑ์ตรวจรับ** ทดลองกับซีนที่มีจังหวะเผยสถานที่ จังหวะเปลี่ยนใจ และจังหวะรอรับมุก ผู้ตรวจต้องบอกได้จากคำกำกับว่าคนดูควรมองอะไร เมื่อใด และทำไมกล้องจึงเคลื่อนหรือหยุด ตรวจทั้งช็อตเดี่ยวและพรอมป์รวมหลังเกลา โดยเทียบกับภาพเปิด เวลา และจุดตัดที่อนุมัติ ทดสอบเพิ่มด้วยช็อตที่ผู้ใช้สั่งกล้องนิ่งตลอดและช็อตเก่าที่ไม่มีคำกำกับกล้อง
+
 ### Location looksheet analysis during prompt drafting
 
 Shot and merged prompt drafting must inspect the selected location looksheets using the existing bounded JPEG preview policy. Send each selected sheet once per draft and map it to its actual reference number and shots. Name the appropriate identifiable panel and visible landmark in the camera direction. Preserve this choice during refinement. A single-view image needs no panel label.
@@ -709,11 +720,13 @@ Historical comparison sample: 34,496 input tokens, 4,291 output tokens, 0 cached
 
 #### Project writing model selection
 
-- Project settings offer Sol, GPT-6.1 Terra, Luna and Gemini Flash for ordinary Story & Shots writing, including shot art and both First Frame and individual cinematic prompt passes. Existing Astra selections resolve to Sol. Saved GPT-5.6 Terra selections resolve to GPT-6.1 Terra.
+- Project settings offer GPT-6.2 Astra alongside Sol, GPT-6.1 Terra, Luna and Gemini Flash for ordinary Story & Shots writing, including shot art and both First Frame and individual cinematic prompt passes. Persist and dispatch an explicit Astra selection. System default remains available. Saved GPT-5.6 Terra selections resolve to GPT-6.1 Terra.
 - Canon review, drafting from the source manuscript, and merged shot prompts use Astra at Medium. Both merged prompt passes use this lock.
 - Quote preparation and dispatch resolve the same provider and model. Recognize Gemini usage and preserve the existing quote requirement for paid requests. Validate the selection and routing with synthetic responses. Keep the observed USD 0.56 for an individual cinematic prompt and USD 0.08 for an art edit as comparison samples.
 
 For the first-frame draft and review, send the approved shot material, scene staging, art direction and adjacent continuity instead of the full chapter and canon. Keep the configured writer, skill selection, reference order and output character limit. For visual analysis fit the entire sheet inside the configured dimensions and enforce both a JPEG byte budget and an aggregate Base64 budget. Preserve original media. Compare on the same shot, references and model using input, cached and output tokens plus transfer bytes. Check panel selection, landmarks, cast, wardrobe, eyeline and lighting before claiming comparable quality or a realized saving.
 
 Group the still prompt, ordered looksheet references and external frame upload in the shot workflow. Make the accepted frame inspectable. In Story image-generation dialogs, distinguish editable settings, current reference and generated artwork at desktop and narrow widths. Keep image generation an explicit action in the workflows that support it.
+
+In a merged director’s brief, keep CAMERA timing and numbered reference markers in compiler-owned text. Translate the surrounding directions in shot order. A repeated copy of the assigned time prefix must render once; an invented marker must still fail validation.
 

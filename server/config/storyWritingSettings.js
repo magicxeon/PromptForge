@@ -64,14 +64,14 @@ export function validateWritingSettings(input) {
     && Array.isArray(skill.tasks) && skill.tasks.length && skill.tasks.every(task => Object.hasOwn(catalog.taskSkills, task))
     && Number.isSafeInteger(skill.version) && skill.version > 0);
   const ids = valid ? new Set(custom.map(skill => skill.id)) : new Set();
-  if (!input || (modelId !== null && modelId !== lockedWriting.model && !models.has(modelId)) || !Array.isArray(input.skillIds)
+  if (!input || (modelId !== null && !models.has(modelId)) || !Array.isArray(input.skillIds)
       || !valid || ids.size !== custom.length
       || new Set(input.skillIds).size !== input.skillIds.length
       || !input.skillIds.every(id => skills.has(id) || ids.has(id))) {
     throw Object.assign(new Error('Select a listed writing model and distinct skills from the catalog.'),
       { code: 'cinematic_writing_settings_invalid', statusCode: 400 });
   }
-  return { modelId: modelId === lockedWriting.model ? cinematicTextModelDefaults.enhancement.model : modelId, skillIds: [...input.skillIds],
+  return { modelId, skillIds: [...input.skillIds],
     ...(custom.length ? { customSkills:custom.map(({id,name,instruction,tasks,version,context,references}) => ({id,name:name.trim(),instruction:instruction.trim(),tasks:[...new Set(tasks)],version,
       ...(context?.trim()?{context:context.trim()}:{}), ...(references?.length?{references:references.map(({name,text})=>({name,text}))}:{})})) } : {}),
     ...(input.direction ? {direction:validateStoryDirection(input.direction)} : {}) };

@@ -44,6 +44,15 @@ test('embedded shot clocks widen the action row and cannot be reintroduced by tr
 });
 
 const image = assetId => ({assetId, imageUrl:`/owned/${assetId}`});
+test('merged camera translation preserves shot clocks and references outside the prose', () => {
+  const draft = '2 shots. Shot boundaries: 0s, 3s, 7s.\n[CAMERA]\nShot 1\n0–3s — มองไปทาง Reference 2 แล้วหยุด [2s] ที่ประตู\nShot 2\n3–7s — ถือกล้องนิ่ง';
+  const {slots,render} = planStoryPromptLanguage(draft,[],[],true,'Thai');
+  assert.deepEqual(slots.map(slot => slot.source), ['มองไปทาง','แล้วหยุด','ที่ประตู','ถือกล้องนิ่ง']);
+  const translations = ['0–3s — Look toward','then pause','at the door.','Hold steady.'].map((text,id)=>({id,text}));
+  assert.ok(render(translations,'Thai').endsWith('Shot 1\n0–3s — Look toward Reference 2 then pause [2s] at the door.\nShot 2\n3–7s — Hold steady.'));
+  translations[1].text = 'follow Reference 3';
+  assert.throws(() => render(translations,'Thai'), {details:{reason:'changed_markers',slotId:1,section:'CAMERA',role:'direction'}});
+});
 test('Seedance keeps all three selected shots and excludes music even with scene sound', () => {
   const {project,scene,shots} = fixture();
   scene.audioIntent = 'Footsteps on the platform.';

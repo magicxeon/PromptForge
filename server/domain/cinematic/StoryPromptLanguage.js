@@ -167,6 +167,21 @@ export function planStoryPromptLanguage(text, cues, findings = [], composeSequen
     } else if (spoken || (legacy && words.has(legacy[2]))) {
       const [,speaker,dialogue] = spoken || legacy;
       slot(speaker, 'direction'); parts.push(': “'); slot(dialogue, 'dialogue'); parts.push('”');
+    } else if (composeSequence && sequence && section === 'CAMERA') {
+      const prose = directionProse(body);
+      let start = 0;
+      for (const match of prose.matchAll(directionMarkers)) {
+        // Keep the marker and its surrounding whitespace outside the editable text.
+        const before = prose.slice(start, match.index);
+        const trimmed = before.trimEnd();
+        slot(trimmed, 'direction');
+        const end = match.index + match[0].length;
+        const space = prose.slice(end).match(/^\s*/)[0];
+        parts.push(before.slice(trimmed.length) + match[0] + space);
+        start = end + space.length;
+        linePrefix = match[0] + space;
+      }
+      slot(prose.slice(start), 'direction');
     } else slot(directionProse(body), 'direction');
   }
   return {slots, render(translations, spokenLanguage) {
@@ -183,6 +198,10 @@ export function planStoryPromptLanguage(text, cues, findings = [], composeSequen
       const item = slots[row?.id];
       let value = typeof row?.text === 'string' && row.text.trim().replace(/[^\S\r\n]*[\r\n]+\s*/g, ' ');
       if (!item || item.id !== row.id || values.has(item.id) || !value) throw invalid('slot_invalid',item);
+      if (composeSequence && sequence && item.section === 'CAMERA' && item.linePrefix && value.startsWith(item.linePrefix)) {
+        value = value.slice(item.linePrefix.length).trim();
+        if (!value) throw invalid('slot_invalid',item);
+      }
       const reference = referenceLabels.get(item.id);
       if (reference) {
         // The compiler owns the number and role. Accept a formatting echo of the same entry.

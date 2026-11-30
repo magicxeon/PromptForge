@@ -242,7 +242,7 @@ test('shot art and both single prompt passes follow the project writer while mer
   await service.refineStoryPrompt(prompt, '', writingSettings, {scope:'shot'});
   await service.translateStoryPrompt(prompt, [], writingSettings, undefined, undefined, undefined, 'sequence');
   await service.refineStoryPrompt(prompt, '', writingSettings, {scope:'sequence'});
-  for (const modelId of ['gpt-6.1-terra', 'gpt-5.6-terra']) {
+  for (const modelId of ['gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-5.6-terra']) {
     await service.translateStoryPrompt(prompt, [], {modelId, skillIds:[]});
   }
   assert.deepEqual(calls, [
@@ -251,6 +251,7 @@ test('shot art and both single prompt passes follow the project writer while mer
     ['gemini', 'gemini-3.8-flash', 'low'],
     ['openai', 'gpt-6.2-astra', 'medium'],
     ['openai', 'gpt-6.2-astra', 'medium'],
+    ['openai', 'gpt-6.2-astra', 'high'],
     ['openai', 'gpt-6.1-terra', 'high'],
     ['openai', 'gpt-6.1-terra', 'high']
   ]);
