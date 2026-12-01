@@ -172,6 +172,23 @@ test('saved spatial anchors and shot-specific optics reach single and merged See
   assert.ok(merged.text.includes(shots[1].cameraDirectionNotes));
   assert.ok(!single.text.includes(shots[1].cameraDirectionNotes));
 });
+test('first frame isolates the opening while video carries the camera cue and the next shot hold', () => {
+  const {project, scene, shots} = fixture();
+  const opening = 'The cup rim fills the foreground.';
+  const move = 'As the hand lifts, slide past the cup to reveal the window.';
+  const hold = 'Hold the reverse angle until the smile fades.';
+  shots[0].shotDocument = `OPENING\n${opening}\nCAMERA\n${move}\nPERFORMANCE AND TIMELINE\n[0-3s] ${move}`;
+  shots[1].shotDocument = `CAMERA\n${hold}`;
+  const document = compileCinematicShotDocument(shots[0], scene, project.castAssignments);
+  const packet = template => compileStoryPromptPacket(project, scene, shots[0], document, template).text;
+  const first = packet('still');
+  assert.ok(first.includes(opening));
+  assert.ok(!first.includes(move));
+  assert.ok(packet('seedance').includes(move));
+  const merged = compileMergedStoryPrompt(project, scene, ['s1','s2'], 'seedance').text;
+  assert.ok(merged.includes(move));
+  assert.ok(merged.includes(hold));
+});
 test('silent cast members need an image in single and merged prompts, and voice-only cast do not', () => {
   const {project,scene,shots} = fixture();
   const silent = {id:'silent',displayName:'Witness'};

@@ -1,7 +1,7 @@
 {
   "still": {
     "sections": ["SCENE", "SUBJECT", "CAMERA", "LIGHT", "MATERIAL AND CONTACT", "PRESERVE", "AVOID"],
-    "opening": "Create one photographic first frame. Compose the instant before the opening action.",
+    "opening": "Create one photographic first frame. Compose the instant before the opening action using the starting camera position, framing and focus. Show only what is visible at that instant.",
     "material": "Show the weight and contact of visible objects. Match highlights and contact shadows to the actual light sources.",
     "avoid": "Avoid duplicated props, mismatched perspective and unreadable silhouettes."
   },

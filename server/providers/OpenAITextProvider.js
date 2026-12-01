@@ -407,6 +407,7 @@ export class OpenAITextProvider {
         'Retain the scene looksheet panel positions and visible landmarks chosen for each camera setup unless the author explicitly changes that setup.',
         'Check the scene blockingMap and selected cameraDirectionNotes across cuts. Preserve authored optics, fixed sources and visible subjects. Flag incompatible authored decisions in reviewNotes.',
         'For one shot, resolve conflicting light, camera and action directions, preserve the intended emotion, and simplify crowded blocking within its time. For a still, direct only its opening image.',
+        ...(context?.template === 'still' ? [] : ['Keep each approved camera move or hold tied to its visible cue in CAMERA and ACTION TIMELINE. Preserve its landing framing, screen direction and timing across cuts. Respect a locked camera.']),
         ...(context?.maximumCharacters ? [firstFrameLengthDirection(context.maximumCharacters)] : []),
         'For multiple shots, read them together. Check cut order, continuous global time, eyelines, prop contact, sound bridges and matching end/start states. Keep unseen characters and later reveals offscreen.',
         'For a sequence, compare each selected shot in order with its camera, visible action and spoken cues in the draft. Repair missing source details within their own shot.',

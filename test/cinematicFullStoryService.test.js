@@ -139,6 +139,7 @@ test('the shot writer receives directing skills by approved events and destinati
     assert.equal(context.directing.setup.visualStyle,'korean');
     const ids=context.directing.skills.map(rule=>rule.id);
     assert.ok(ids.includes('professional-motion'));
+    assert.ok(ids.includes('camera-beat'));
     assert.equal(ids.includes('martial-arts-coverage'),fight);
     assert.equal(ids.includes('seedance-fight-timing'),timed);
   }
