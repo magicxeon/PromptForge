@@ -91,6 +91,7 @@ import { ProviderControlApplicationService } from '../domain/admin-configuration
 import { VoiceStudioApplicationService } from '../domain/voice-studio/VoiceStudioApplicationService.js';
 import { registerVoiceStudioRoutes } from './routes/voiceStudioRoutes.js';
 import { registerDubSubRoutes } from './routes/dubSubRoutes.js';
+import { registerSubtitleCleanupRoutes } from './routes/subtitleCleanupRoutes.js';
 import { DubProjectService } from '../domain/dub-sub/DubProjectService.js';
 import { audioAssetService } from '../domain/assets/AudioAssetService.js';
 
@@ -231,6 +232,7 @@ export function createApp({ authRuntime = getAuthRuntime(), identityRuntime, ide
   const voiceStudio = new VoiceStudioApplicationService({ generation: generationApplicationService, audioAssets: audioAssetService });
   registerVoiceStudioRoutes(app, { voiceStudio });
   registerDubSubRoutes(app, { projects: new DubProjectService({ videoGeneration: videoGenerationApplicationService, voiceStudio }) });
+  registerSubtitleCleanupRoutes(app);
 
   registerAttributesRoutes(app, {
     providerRegistry,

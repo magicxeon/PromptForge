@@ -1,4 +1,6 @@
 import i18n from "i18next";
+import utilitiesTh from "../locales/th/utilities.json";
+import utilitiesEn from "../locales/en/utilities.json";
 import dubTh from "../locales/th/dub.json";
 import dubEn from "../locales/en/dub.json";
 import dubVoiceTh from "../locales/th/dubVoice.json";
@@ -52,6 +54,8 @@ i18n.on("languageChanged", (language) => {
 });
 document.documentElement.lang = i18n.language;
 export default i18n;
+i18n.addResourceBundle("th", "utilities", utilitiesTh);
+i18n.addResourceBundle("en", "utilities", utilitiesEn);
 i18n.addResourceBundle("th", "dub", dubTh);
 i18n.addResourceBundle("en", "dub", dubEn);
 i18n.addResourceBundle("th", "dubVoice", dubVoiceTh);

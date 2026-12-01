@@ -1,5 +1,7 @@
 # Technical Debt & Code Quality Master Plan (099-technical-dept)
 
+Web Next Utilities owns the [subtitle cleanup workflow](../Utilitites-Requirements/subtitle-cleanup.md) at `/utilities`. Its UI lives in `web-next/src/features/utilities/`. The private job API at `/api/utilities/subtitle-cleanup/jobs` delegates to `server/domain/subtitle-cleanup/` for local processing.
+
 The optional Web Next home launcher delegates paired mobile HTTPS access to [web-next-home.mjs](../../scripts/web-next-home.mjs). Pairing material lives under the current user's local application data in `ModelPromptForge/home-pairing`. The API and Vite development server retain loopback listeners.
 **ID**: 099-technical-dept-master
 **Application**: `ModelPromptForge`
