@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -125,7 +125,9 @@ export class SubtitleCleanupService {
   start(job, plan) {
     const input = path.join(job.dir, 'input.mp4');
     const output = path.join(job.dir, 'output.mp4');
-    const python = process.env.SUBTITLE_CLEANUP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const localPython = path.join(process.env.VENV_DIR || 'D:/applications/momelo-post-processing/venv-py313', 'Scripts', 'python.exe');
+    const python = process.env.SUBTITLE_CLEANUP_PYTHON || process.env.POST_PROCESSING_PYTHON ||
+      (process.platform === 'win32' ? (existsSync(localPython) ? localPython : 'python') : 'python3');
     const child = this.launch(python, ['-u', workerPath, input, output, JSON.stringify(plan)], {
       windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
     });

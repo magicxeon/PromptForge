@@ -12,6 +12,8 @@
 .cleanup-frame {position:relative;max-width:100%;line-height:0}
 .cleanup-frame video {display:block;max-width:100%;max-height:52vh;width:auto;height:auto}
 .cleanup-overlay {position:absolute;inset:0;cursor:crosshair;touch-action:none}
+.cleanup-loupe {position:absolute;right:4px;top:4px;width:min(112px,42%,22vh);height:auto;aspect-ratio:1;box-sizing:border-box;border:2px solid white;border-radius:50%;box-shadow:0 1px 6px #0009;pointer-events:none}
+.cleanup-loupe[data-corner=bottom] {top:auto;bottom:4px}
 .cleanup-overlay span {position:absolute;pointer-events:none;border:2px solid #ffcc57;background:#ffcc571c;box-sizing:border-box}
 .cleanup-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .cleanup input:not([type=file]) {width:100%;min-width:0;box-sizing:border-box}

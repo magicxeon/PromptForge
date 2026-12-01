@@ -6,7 +6,7 @@
   "select": "Choose MP4 · up to 128 MiB",
   "inspect": "Find a subtitled frame",
   "area": "Subtitle region",
-  "draw": "Seek to a frame with subtitles, then drag a tight box around the text. Keep faces, signs and other details outside the box.",
+  "draw": "Seek to a frame with subtitles, then drag a tight box around the text. The 4× magnifier shows the letter edges at the crosshair.",
   "coords": "Adjust region by percentage",
   "interval": "Time range",
   "start": "Start (seconds)",

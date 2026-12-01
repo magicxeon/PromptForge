@@ -306,6 +306,17 @@ dialog:has(> .story-scene-review)::backdrop {background:#12271e65;}
 .story-index header {display:flex;align-items:center;gap:.5rem;padding:.15rem .2rem .55rem;border-bottom:1px solid #dce5db;}
 .story-index header h2 {margin:0;}
 .story-index header>span {font-size:.83rem;color:#526858;}
+.story-index .story-scene-export {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  background: #edf4fc;
+  border-color: #a9c3df;
+  color: #244f78;
+}
+.story-index .story-scene-export > svg { color: currentColor; }
+.story-index .story-scene-export:enabled:hover { background: #dfeefa; border-color: #749abb; }
+.story-index .story-scene-export:focus-visible { outline: 2px solid #36678f; outline-offset: 2px; }
 .story-index ol {display:grid;gap:.3rem;}
 .story-index li>button {width:100%;display:grid;grid-template-columns:1.6rem minmax(0,1fr) auto;align-items:start;gap:.5rem;text-align:start;padding:.8rem .5rem;background:transparent;border-color:transparent;}
 .story-index li>button[aria-current=page] {background:#e3efe6;border-color:#96b39e;}

@@ -202,6 +202,7 @@
   "chapter": "ตอน",
   "processing": "กำลังดำเนินการ…",
   "sceneIndex": "รายการซีน",
+  "exportSceneJson": "ส่งออกซีนของตอนนี้ (JSON)",
   "script": "บทต้นฉบับ",
   "scenes": "ซีน",
   "sourceChanged": "ต้นทางมีการแก้ไข · ควรทบทวน",

@@ -202,6 +202,7 @@
   "chapter": "Chapter",
   "processing": "Working…",
   "sceneIndex": "Scene index",
+  "exportSceneJson": "Export episode scenes (JSON)",
   "script": "Script",
   "scenes": "Scenes",
   "sourceChanged": "Source changed · review required",

@@ -730,3 +730,5 @@ Group the still prompt, ordered looksheet references and external frame upload i
 
 In a merged director’s brief, keep CAMERA timing and numbered reference markers in compiler-owned text. Translate the surrounding directions in shot order. A repeated copy of the assigned time prefix must render once; an invented marker must still fail validation.
 
+The episode scene index exports the current saved episode as UTF-8 JSON. Include its number, title, script and complete scene records in displayed order, including nested shots and scenes with zero shots. The download uses the selected episode even when a single scene is open.
+

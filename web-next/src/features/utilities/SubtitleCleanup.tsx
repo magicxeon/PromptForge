@@ -32,6 +32,7 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const video = useRef<HTMLVideoElement>(null);
+  const loupe = useRef<HTMLCanvasElement>(null);
   const anchor = useRef<{ x: number; y: number } | null>(null);
   const jobKey = ["subtitle-cleanup", identityScope, id];
   const job = useQuery({
@@ -57,9 +58,36 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
     const percent = (value: number) => Math.min(100, Math.max(0, value * 100));
     return { x: percent((e.clientX - rect.left) / rect.width), y: percent((e.clientY - rect.top) / rect.height) };
   }
+  function hideLoupe() {
+    if (loupe.current) loupe.current.hidden = true;
+  }
   function drag(e: PointerEvent<HTMLDivElement>) {
-    if (!anchor.current) return;
-    const from = anchor.current, to = point(e);
+    if (!e.isPrimary || busy || !duration) return;
+    const to = point(e);
+    const canvas = loupe.current, frame = video.current;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx && frame && frame.readyState >= 2) {
+      canvas.hidden = false;
+      canvas.dataset.corner = to.y < 50 ? "bottom" : "top";
+      const bounds = e.currentTarget.getBoundingClientRect();
+      const scale = canvas.clientWidth / (4 * bounds.width);
+      const side = scale * frame.videoWidth;
+      const size = canvas.width;
+      ctx.fillStyle = "#192821";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(frame, to.x * frame.videoWidth / 100 - side / 2,
+        to.y * frame.videoHeight / 100 - side / 2, side, side, 0, 0, size, size);
+      const mid = size / 2;
+      ctx.beginPath();
+      for (const offset of [-1, 1]) {
+        ctx.moveTo(mid + offset * 5, mid); ctx.lineTo(mid + offset * 24, mid);
+        ctx.moveTo(mid, mid + offset * 5); ctx.lineTo(mid, mid + offset * 24);
+      }
+      ctx.lineWidth = 5; ctx.strokeStyle = "#173328"; ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#ffdc80"; ctx.stroke();
+    }
+    const from = anchor.current;
+    if (!from) return;
     setRegion({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y),
       width: Math.abs(from.x - to.x), height: Math.abs(from.y - to.y) });
   }
@@ -100,11 +128,14 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
             if (Number.isFinite(seconds)) { setDuration(seconds); setEnd(seconds); }
           }} onTimeUpdate={e => setPosition(e.currentTarget.currentTime)} onError={() => setError(t("videoError"))} />
           <div className="cleanup-overlay" onPointerDown={e => {
-            if (busy || !duration) return;
+            if (!e.isPrimary || busy || !duration) return;
             e.currentTarget.setPointerCapture(e.pointerId); anchor.current = point(e);
-          }} onPointerMove={drag} onPointerUp={e => { if (anchor.current) drag(e); anchor.current = null; }}
-            onPointerCancel={() => { anchor.current = null; }}>
+            drag(e);
+          }} onPointerMove={drag} onPointerUp={e => { if (e.isPrimary && anchor.current) drag(e); }}
+            onLostPointerCapture={e => { if (e.isPrimary) { anchor.current = null; hideLoupe(); } }}
+            onPointerLeave={() => { if (!anchor.current) hideLoupe(); }}>
             <span style={{ left: region.x+"%", top: region.y+"%", width: region.width+"%", height: region.height+"%" }} />
+            <canvas ref={loupe} className="cleanup-loupe" width={224} height={224} hidden aria-hidden="true" />
           </div>
         </div></div><label>{t("inspect")} · {position.toFixed(2)} s
           <input type="range" min={0} max={duration} step="0.01" value={position} onChange={e => {

@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "requirement": "requirements/Utilitites-Requirements/subtitle-cleanup.md",
+  "tasks": [
+    {
+      "id": "media",
+      "title": "Process subtitle frames locally",
+      "complexity": "complex",
+      "reason": "Local video processing with private source and output files",
+      "owner": "backend-platform-architect",
+      "ownerAgentId": "/root/cleanup_engine",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "server/domain/subtitle-cleanup/repair.py"
+      ],
+      "status": "review",
+      "acceptance": [
+        "Sample MP4 completes with progress"
+      ],
+      "reviewers": [
+        "qa-release-engineer"
+      ],
+      "evidence": [
+        {
+          "check": "Sample MP4 completes with progress",
+          "result": "passed",
+          "reference": "requirements/Utilitites-Requirements/subtitle-cleanup.md"
+        }
+      ],
+      "reviews": [],
+      "handoff": "Integrated in the Utilities workflow. Visual quality requires clip-specific review."
+    },
+    {
+      "id": "api",
+      "title": "Protect private job inputs and results",
+      "complexity": "complex",
+      "reason": "Local video processing with private source and output files",
+      "owner": "api-service-engineer",
+      "ownerAgentId": "/root/cleanup_api",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [
+        "privacy"
+      ],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "server/domain/subtitle-cleanup/SubtitleCleanupService.js"
+      ],
+      "status": "review",
+      "acceptance": [
+        "Actor isolation and cancellation pass"
+      ],
+      "reviewers": [
+        "qa-release-engineer",
+        "security-reviewer"
+      ],
+      "evidence": [
+        {
+          "check": "Actor isolation and cancellation pass",
+          "result": "passed",
+          "reference": "test/subtitleCleanupRoutes.test.js"
+        }
+      ],
+      "reviews": [],
+      "handoff": "Integrated in the Utilities workflow. Visual quality requires clip-specific review."
+    },
+    {
+      "id": "ui",
+      "title": "Expose Utilities workflow",
+      "complexity": "complex",
+      "reason": "Local video processing with private source and output files",
+      "owner": "frontend-engineer",
+      "ownerAgentId": "/root",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [
+        "user-facing"
+      ],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "web-next/src/features/utilities/"
+      ],
+      "status": "review",
+      "acceptance": [
+        "Responsive layout and build pass"
+      ],
+      "reviewers": [
+        "qa-release-engineer",
+        "ux-ui-product-designer"
+      ],
+      "evidence": [
+        {
+          "check": "Responsive layout and build pass",
+          "result": "passed",
+          "reference": "requirements/Utilitites-Requirements/subtitle-cleanup.md"
+        }
+      ],
+      "reviews": [],
+      "handoff": "Integrated in the Utilities workflow. Visual quality requires clip-specific review."
+    }
+  ],
+  "parallelBatches": []
+}

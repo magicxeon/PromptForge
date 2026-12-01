@@ -16,7 +16,7 @@ import {ProposalReview} from "./ProposalReview";
 import {FullStoryPlan} from "./FullStoryPlan";
 import type {ChapterDraftProgress} from "../../../../web/src/features/cinematic/api/cinematicApi";
 import {WritingSettings} from "./WritingSettings";
-import {BookOpen,Check,Clapperboard,Layers,NotebookPen,ChevronRight,Plus,PenLine,MapPin} from "lucide-react";
+import {BookOpen,Check,Clapperboard,Layers,NotebookPen,ChevronRight,Plus,PenLine,MapPin,Download} from "lucide-react";
 import "./scenes/stagingTranslations";
 import {Dialog} from "../dub-sub/Dialog";
 import {StoryCharacters} from "./characters/StoryCharacters";
@@ -64,6 +64,29 @@ function ProjectWorkspace({id}:{id:string}) {
     (!owner?.writingSettings?.direction?.format && !!project.seriesMembership);
   const episodeNumber = isSeries ? project.seriesMembership?.chapterNumber ??
     chapters.data?.chapters.find(chapter=>chapter.projectId===id)?.order : undefined;
+  function exportEpisodeScenes() {
+    if (!project) return;
+    const number = episodeNumber ?? project.seriesMembership?.chapterNumber ?? null;
+    const title = project.chapterTitle || project.title;
+    const castIds = new Set(scenes.flatMap(scene => [
+      ...scene.castAssignmentIds, ...scene.shots.flatMap(shot => shot.castAssignmentIds),
+    ]));
+    const snapshot = {
+      schemaVersion: 1,
+      episode: { projectId: project.id, number, title, version: project.version,
+        script: project.chapterStory, revisionId: project.activeChapterVersionId, outline: project.chapterOutline },
+      sceneCount: scenes.length,
+      castAssignments: project.castAssignments.filter(character => castIds.has(character.id)),
+      scenes,
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {type: "application/json;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = episodeLabel(number ?? undefined, title).replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 110) + "-scenes.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   function goStage(stage:string) {
     if(scene)lastScene.current=scene.id;
     if(stage==="shots"||stage==="staging"){selectScene(scenes.find(s=>s.id===lastScene.current)?.id||scenes[0]?.id,stage);return;}
@@ -147,6 +170,7 @@ function ProjectWorkspace({id}:{id:string}) {
     <fieldset disabled={busy} className="story-layout" data-stage={step} data-sidebar={step!=="characters"&&scenes.length>0}><legend className="sr-only">{t("workspace")}</legend>
       {step!=="characters"&&(step==="scenes"||scenes.length>0)&&<aside className="story-index" data-open={step==="scenes"||drawer}>
         <header><h2>{episodeLabel(episodeNumber,t("sceneIndex"))}</h2><span>{scenes.length}</span></header>
+        <button className="story-scene-export" type="button" onClick={exportEpisodeScenes}><Download size={16} aria-hidden/>{t("exportSceneJson")}</button>
         <ol>{scenes.map((s,i)=><li key={s.id}><button data-completed={isSceneComplete(s)} aria-current={scene?.id===s.id?"page":undefined} onClick={()=>selectScene(s.id)}>
           <span className="story-scene-num">{i+1}</span><span className="story-scene-copy"><strong>{s.title}</strong>
           <ProductionMarks plan={s.productionPlan} scene showReasons={false}/>
