@@ -14,6 +14,8 @@ const receipt = z.object({
 });
 type Region = { x: number; y: number; width: number; height: number };
 const initialRegion: Region = { x: 15, y: 68, width: 70, height: 12 };
+type Segment = {start: number; end: number; region: Region};
+const initialSegment: Segment = { start: 0, end: 0, region: initialRegion };
 const active = (status?: string) => status === "queued" || status === "running";
 
 export default function SubtitleCleanup({ identityScope }: { identityScope: string }) {
@@ -24,10 +26,18 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
   const [file, setFile] = useState<File>();
   const [source, setSource] = useState("");
   const [duration, setDuration] = useState(0);
-  const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(0);
+  const [segments, setSegments] = useState([initialSegment]);
+  const [selected, select] = useState(0);
+  const {start, end, region} = segments[selected];
+  function updateSegment(change: Partial<Segment>) {
+    setSegments(items => items.map((item, i) => i === selected ? {...item, ...change} : item));
+  }
+  function setRegion(region: Region) { updateSegment({region}); }
+  function seek(time: number) {
+    if (video.current) video.current.currentTime = time;
+    setPosition(time);
+  }
   const [position, setPosition] = useState(0);
-  const [region, setRegion] = useState<Region>(initialRegion);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
@@ -42,9 +52,11 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
   });
   const data = job.data;
   const busy = sending || (!!id && (!data || active(data.status)));
-  const regionValid = region.width > 0 && region.height > 0 && region.x >= 0 && region.y >= 0 &&
-    region.x + region.width <= 100 && region.y + region.height <= 100;
-  const valid = file && duration > 0 && start >= 0 && end > start && end <= duration && regionValid;
+  const ordered = [...segments].sort((a,b) => a.start-b.start);
+  const overlap = ordered.some((s,i) => i > 0 && s.start < ordered[i-1].end);
+  const valid = file && !overlap && segments.every(({start,end,region:r}) =>
+    start >= 0 && end > start && end <= duration && r.width > 0 && r.height > 0 &&
+    r.x >= 0 && r.y >= 0 && r.x+r.width <= 100.000001 && r.y+r.height <= 100.000001);
   useEffect(() => {
     if (!file) { setSource(""); return; }
     const url = URL.createObjectURL(file);
@@ -64,6 +76,10 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
   function drag(e: PointerEvent<HTMLDivElement>) {
     if (!e.isPrimary || busy || !duration) return;
     const to = point(e);
+    const from = anchor.current;
+    const box = from ? { x: Math.min(from.x,to.x), y: Math.min(from.y,to.y),
+      width: Math.abs(from.x-to.x), height: Math.abs(from.y-to.y) } : region;
+    if (from) setRegion(box);
     const canvas = loupe.current, frame = video.current;
     const ctx = canvas?.getContext("2d");
     if (canvas && ctx && frame && frame.readyState >= 2) {
@@ -78,24 +94,24 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
       ctx.drawImage(frame, to.x * frame.videoWidth / 100 - side / 2,
         to.y * frame.videoHeight / 100 - side / 2, side, side, 0, 0, size, size);
       const mid = size / 2;
+      const sx = frame.videoWidth * size / (100 * side);
+      const sy = frame.videoHeight * size / (100 * side);
+      ctx.lineWidth = 3; ctx.strokeStyle = "#ffcc57";
+      ctx.strokeRect(mid + (box.x-to.x)*sx, mid + (box.y-to.y)*sy, box.width*sx, box.height*sy);
       ctx.beginPath();
       for (const offset of [-1, 1]) {
         ctx.moveTo(mid + offset * 5, mid); ctx.lineTo(mid + offset * 24, mid);
         ctx.moveTo(mid, mid + offset * 5); ctx.lineTo(mid, mid + offset * 24);
       }
       ctx.lineWidth = 5; ctx.strokeStyle = "#173328"; ctx.stroke();
-      ctx.lineWidth = 2; ctx.strokeStyle = "#ffdc80"; ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
     }
-    const from = anchor.current;
-    if (!from) return;
-    setRegion({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y),
-      width: Math.abs(from.x - to.x), height: Math.abs(from.y - to.y) });
   }
   async function run() {
     if (!valid || busy) return;
     setSending(true); setError("");
-    const plan = { startSeconds: start, endSeconds: end, region: Object.fromEntries(
-      Object.entries(region).map(([field, value]) => [field, value / 100])) };
+    const plan = { segments: ordered.map(({start,end,region}) => ({ startSeconds: start, endSeconds: end,
+      region: Object.fromEntries(Object.entries(region).map(([field, value]) => [field, value / 100])) })) };
     try {
       const result = await apiRequest(endpoint + "?plan=" + encodeURIComponent(JSON.stringify(plan)), {
         method: "POST", body: file, headers: { "Content-Type": "video/mp4" }, schema: receipt,
@@ -120,12 +136,12 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
         <label className="cleanup-upload"><Upload size={19} />{file?.name || t("select")}
           <input type="file" accept="video/mp4,.mp4" disabled={busy} onChange={e => {
             const next = e.target.files?.[0]; if (!next) return;
-            forget(); setFile(next); setDuration(0); setStart(0); setPosition(0); setRegion(initialRegion); setError("");
+            forget(); setFile(next); setDuration(0); select(0); setSegments([initialSegment]); setPosition(0); setError("");
           }} /></label>
         {source && <><div className="cleanup-stage"><div className="cleanup-frame">
           <video ref={video} src={source} preload="auto" playsInline onLoadedMetadata={e => {
             const seconds = e.currentTarget.duration;
-            if (Number.isFinite(seconds)) { setDuration(seconds); setEnd(seconds); }
+            if (Number.isFinite(seconds)) { setDuration(seconds); setSegments([{...initialSegment, end:seconds}]); }
           }} onTimeUpdate={e => setPosition(e.currentTarget.currentTime)} onError={() => setError(t("videoError"))} />
           <div className="cleanup-overlay" onPointerDown={e => {
             if (!e.isPrimary || busy || !duration) return;
@@ -140,17 +156,37 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
         </div></div><label>{t("inspect")} · {position.toFixed(2)} s
           <input type="range" min={0} max={duration} step="0.01" value={position} onChange={e => {
             if (video.current) video.current.currentTime = Number(e.target.value); setPosition(Number(e.target.value));
-          }} /></label></>}
+          }} /></label>
+          {duration > 0 && <div className="cleanup-strip">{segments.map((s,i) =>
+            <button key={i} aria-label={t("rangeNumber",{n:i+1})} aria-pressed={selected===i}
+              disabled={busy} style={{left:100*s.start/duration+"%",width:100*(s.end-s.start)/duration+"%"}}
+              onClick={() => {select(i); seek(s.start);}} />)}</div>}</>}
       </section>
       <section className="cleanup-card"><h2><ScanLine size={20} />{t("area")}</h2><p>{t("draw")}</p>
-        <fieldset disabled={busy || !duration}><legend>{t("interval")}</legend><div className="cleanup-inputs">
-          <label>{t("start")}<input type="number" min="0" step="any" value={start} onChange={e => setStart(Number(e.target.value))}/></label>
-          <label>{t("end")}<input type="number" min="0" step="any" value={end} onChange={e => setEnd(Number(e.target.value))}/></label>
+        <fieldset disabled={busy || !duration}><legend>{t("interval")}</legend>
+        <div className="cleanup-ranges">{segments.map((s,i) => <button key={i}
+          aria-pressed={selected===i} onClick={() => {select(i); seek(s.start);}}>
+          {t("rangeNumber",{n:i+1})} · {s.start.toFixed(2)}–{s.end.toFixed(2)}</button>)}</div>
+        <div className="cleanup-inputs">
+          <label>{t("start")}<input type="number" min="0" step="any" value={start} onChange={e => updateSegment({start:Number(e.target.value)})}/></label>
+          <label>{t("end")}<input type="number" min="0" step="any" value={end} onChange={e => updateSegment({end:Number(e.target.value)})}/></label>
+          <button onClick={() => updateSegment({start:position})}>{t("startHere")}</button>
+          <button onClick={() => updateSegment({end:position})}>{t("endHere")}</button>
         </div>
         <details><summary>{t("coords")}</summary><div className="cleanup-inputs">{(Object.keys(region) as (keyof Region)[]).map(k =>
           <label key={k}>{t(k)} (%)<input type="number" min="0" max="100" step="any" value={Number(region[k].toFixed(2))}
-            onChange={e => setRegion({ ...region, [k]: Number(e.target.value) })}/></label>)}</div></details></fieldset>
-        {!!duration && !valid && <p role="alert">{t("invalid")}</p>}
+            onChange={e => setRegion({ ...region, [k]: Number(e.target.value) })}/></label>)}</div></details>
+        <div className="cleanup-ranges"><button disabled={segments.length>=16} onClick={() => {
+          const time = position >= end && position < duration ? position : Math.min(end,duration);
+          setSegments([...segments,{start:time,end:Math.min(time+1,duration),region:{...region}}]);
+          select(segments.length); seek(time);
+        }}>{t("addRange")}</button>
+        <button disabled={segments.length===1} onClick={() => {
+          const remaining = segments.filter((_,i) => i!==selected);
+          const i = Math.min(selected,remaining.length-1);
+          setSegments(remaining); select(i); seek(remaining[i].start);
+        }}>{t("removeRange")}</button></div></fieldset>
+        {!!duration && !valid && <p role="alert">{t(overlap ? "overlap" : "invalid")}</p>}
         <button className="cleanup-primary" disabled={!valid || busy} onClick={run}>{t("run")}</button>
         {sending && <p role="status"><ProcessingSpinner /> {t("uploading")}</p>}
         {id && !job.isError && (!data || active(data.status)) && <div className="cleanup-progress">

@@ -16,6 +16,11 @@
 .cleanup-loupe[data-corner=bottom] {top:auto;bottom:4px}
 .cleanup-overlay span {position:absolute;pointer-events:none;border:2px solid #ffcc57;background:#ffcc571c;box-sizing:border-box}
 .cleanup-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cleanup-ranges {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.cleanup-ranges [aria-pressed=true] {background:#245d47;color:white}
+.cleanup-strip {position:relative;height:16px;margin-top:6px;background:#e5ece8;overflow:hidden;border-radius:4px}
+.cleanup-strip button {position:absolute;top:0;height:100%;min-width:0;min-height:0;padding:0;border:0;background:#91b1a1}
+.cleanup-strip [aria-pressed=true] {background:#245d47}
 .cleanup input:not([type=file]) {width:100%;min-width:0;box-sizing:border-box}
 .cleanup fieldset {border:0;padding:0;margin:1rem 0}
 .cleanup legend {font-weight:650;margin-bottom:.6rem}

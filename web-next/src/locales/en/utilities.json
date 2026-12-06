@@ -1,4 +1,10 @@
 {
+  "rangeNumber": "Range {{n}}",
+  "startHere": "Start at playhead",
+  "endHere": "End at playhead",
+  "addRange": "+ Add range",
+  "removeRange": "Remove selected range",
+  "overlap": "Time ranges overlap. Adjust their start or end before cleanup.",
   "menu": "Utilities",
   "title": "Subtitle Cleanup",
   "intro": "Remove light-coloured subtitles burned into a video. The cleaned clip is saved as a new MP4.",

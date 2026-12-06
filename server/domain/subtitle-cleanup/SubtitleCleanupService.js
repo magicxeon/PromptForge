@@ -20,9 +20,21 @@ export function cleanupError(code, statusCode) {
 }
 
 function validatePlan(raw) {
-  if (typeof raw !== 'string' || raw.length > 2048) throw cleanupError('cleanup_invalid_plan', 400);
+  if (typeof raw !== 'string' || raw.length > 4096) throw cleanupError('cleanup_invalid_plan', 400);
   let plan;
   try { plan = JSON.parse(raw); } catch { throw cleanupError('cleanup_invalid_plan', 400); }
+  if (plan && Object.hasOwn(plan, 'segments')) {
+    if (!Array.isArray(plan.segments) || !plan.segments.length || plan.segments.length > 16)
+      throw cleanupError('cleanup_invalid_plan', 400);
+    const segments = plan.segments.map(validateSegment).sort((a, b) => a.startSeconds - b.startSeconds);
+    if (segments.some((item, i) => i > 0 && item.startSeconds < segments[i - 1].endSeconds))
+      throw cleanupError('cleanup_invalid_plan', 400);
+    return { segments };
+  }
+  return validateSegment(plan);
+}
+
+function validateSegment(plan) {
   const { x, y, width, height } = plan?.region ?? {};
   const { startSeconds, endSeconds } = plan ?? {};
   if (![x, y, width, height, startSeconds, endSeconds].every(Number.isFinite)

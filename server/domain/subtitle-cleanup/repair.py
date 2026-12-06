@@ -7,6 +7,7 @@ decoded locally by FFmpeg. Its primary input supplies the output frame clock.
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -84,24 +85,21 @@ def read_region(plan, width, height, duration):
     return left, top, right - left, bottom - top, start, min(end, duration)
 
 
-def repair_graph(region, donor_count):
+def repair_graph(region, base, output, prefix):
     left, top, width, height, start, end = region
     crop = f"crop={width}:{height}:{left}:{top}"
     radius = max(2, min(7, min(width, height) // 5))
     spatial = f"median=radius={radius}:percentile=0.38"
-    roi_split = "split=3[roi][masksrc][original]" if donor_count else "split[roi][masksrc]"
-    visible_outputs = "".join(f"[visible{i}]" for i in range(1, donor_count + 1))
     # A local contrast test prevents large light-coloured surfaces from
     # becoming a solid repair area. Dilate a few pixels for antialias/outline.
     graph = [
-        "[0:v:0]split[base][input]",
-        f"[input]trim=start={start:.6f}:end={end:.6f},{crop},{roi_split}",
+        f"[0:v:0]trim=start={start:.6f}:end={end:.6f},{crop},split[roi][masksrc]",
         "[masksrc]extractplanes=y,split[ink][surround]",
         f"[surround]gblur=sigma={radius}[blur]",
         "[ink][blur]blend=all_expr='if(gt(A,145)*gt(A-B,18),255,0)',"
         "dilation,dilation,dilation,split[core][strokes]",
         "[core]gblur=sigma=3,lut=y='min(255,3*val)'[alpha]",
-        f"[strokes]negate,split={2 + donor_count}[weight][clean]{visible_outputs}",
+        "[strokes]negate,split[weight][clean]",
         "[roi]split[color][luma]",
         f"[color]{spatial},extractplanes=u+v[u][v]",
         "[luma]extractplanes=y[y]",
@@ -110,79 +108,55 @@ def repair_graph(region, donor_count):
         "[num][den]blend=all_expr='clip(255*A/max(1,B),0,255)'[fill]",
         "[fill][u][v]mergeplanes=0x001020:yuv420p[spatial]",
     ]
-    candidate = "spatial"
-    if donor_count:
-        # Measure agreement on visible background, not the guessed fill under
-        # the letters. A poor guess must not disqualify a good neighbouring frame.
-        graph.append("[original]extractplanes=y" + (
-            ",split[orig1][orig2]" if donor_count == 2 else "[orig1]"))
-    for index in range(1, donor_count + 1):
-        # Fade between matching texture and the spatial fallback to avoid
-        # leaving a sharp edge in the shape of the removed lettering.
-        graph.extend([
-            f"[{index}:v:0]trim=end_frame=1,setpts=0,{crop},split[d{index}][cmp{index}]",
-            f"[cmp{index}]extractplanes=y,split[dy{index}][brightness{index}]",
-            f"[orig{index}][dy{index}]blend=all_mode=difference[diff{index}]",
-            f"[visible{index}]split[support{index}][valid{index}]",
-            f"[diff{index}][valid{index}]blend=all_expr='A*B/255',gblur=sigma=16[err{index}]",
-            f"[support{index}]gblur=sigma=16[count{index}]",
-            f"[err{index}][count{index}]blend=all_expr='if(gt(B,10)*lt(255*A,22*B),255,0)'[similar{index}]",
-            f"[similar{index}][brightness{index}]blend=all_expr='if(gt(B,145),0,A)',gblur=sigma=2,"
-            f"scale=in_range=full:out_range=full,format=yuv420p[match{index}]",
-            f"[{candidate}][d{index}][match{index}]maskedmerge[out{index}]",
-        ])
-        candidate = f"out{index}"
-    graph.extend([
-        f"[{candidate}][alpha]alphamerge[patch]",
-        f"[base][patch]overlay=x={left}:y={top}:eof_action=pass:repeatlast=0:"
-        f"enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[video]",
-    ])
-    return ";".join(graph)
+    graph.append("[spatial][alpha]alphamerge[patch]")
+    local = re.sub(r"\[([a-z]+\d*)\]", lambda m: f"[{prefix}{m[1]}]", ";".join(graph))
+    return (f"{local};[{base}][{prefix}patch]overlay=x={left}:y={top}:eof_action=pass:repeatlast=0:"
+            f"enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[{output}]")
 
 
 def render(source, target, plan):
     emit(0, "inspecting")
     metadata = probe(source)
     width, height, duration, rate = read_media(metadata)
-    region = read_region(plan, width, height, duration)
-    start, end = region[-2:]
-    donors = []
-    offset = max(0.10, 2 / rate)
-    if start >= offset:
-        donors.append(start - offset)
-    if end + offset < duration - 1 / rate:
-        donors.append(end + offset)
+    regions = [read_region(item, width, height, duration) for item in plan.get("segments", [plan])]
     args = [os.getenv("FFMPEG_PATH") or "ffmpeg", "-nostdin", "-hide_banner", "-v", "error",
             "-filter_complex_threads", "2", *INPUT_FLAGS, "-threads", "2", "-i", str(source)]
     from motion_patch import motion_patch
-    patch_path = target.with_suffix(".bgra")
     video = next(s for s in metadata["streams"] if s["codec_type"] == "video")
-    stamp = motion_patch(args[0], INPUT_FLAGS, source, patch_path, region,
-                         (width, height, duration, rate), video)
-    if stamp is None:
-        for time in donors:
-            args.extend([*INPUT_FLAGS, "-ss", f"{time:.6f}", "-threads", "1", "-i", str(source)])
-        graph = repair_graph(region, len(donors))
-    else:
-        left, top, w, h = region[:4]
-        args.extend(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", f"{w}x{h}",
-                     "-framerate", video["avg_frame_rate"], "-i", str(patch_path)])
-        graph = (f"[1:v]setpts=PTS+{round(stamp * rate)}[patch];"
-                 f"[0:v][patch]overlay={left}:{top}:eof_action=pass:repeatlast=0:"
-                 f"enable='gte(t,{start:.9f})*lt(t,{end:.9f})'[video]")
-    args.extend(["-filter_complex", graph, "-map", "[video]",
+    graphs = []
+    base, next_input = "0:v:0", 1
+    for i, region in enumerate(regions):
+        left, top, w, h, start, end = region
+        output = f"stage{i}"
+        patch_path = target.with_suffix(f".{i}.bgra")
+        stamp = motion_patch(args[0], INPUT_FLAGS, source, patch_path, region,
+                             (width, height, duration, rate), video)
+        if stamp is None:
+            graphs.append(repair_graph(region, base, output, f"r{i}_"))
+        else:
+            args.extend(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", f"{w}x{h}",
+                         "-framerate", video["avg_frame_rate"], "-i", str(patch_path)])
+            graphs.append(f"[{next_input}:v]setpts=PTS+{round(stamp * rate)}[patch{i}];"
+                          f"[{base}][patch{i}]overlay={left}:{top}:eof_action=pass:repeatlast=0:"
+                          f"enable='gte(t,{start:.9f})*lt(t,{end:.9f})'[{output}]")
+            next_input += 1
+        base = output
+        emit(int(20 * (i+1)/len(regions)), "repairing")
+    graph_file = target.with_suffix(".ffgraph")
+    graph_file.write_text(";".join(graphs), encoding="ascii")
+    args.extend(["-/filter_complex", str(graph_file), "-map", f"[{base}]",
                  "-map", "0:a?", "-map", "0:s?", "-c:v", "libx264", "-preset", "fast",
                  "-crf", "14", "-threads", "4", "-c:a", "copy", "-c:s", "copy",
                  "-fps_mode", "passthrough", "-enc_time_base", "demux",
                  "-map_metadata", "0", "-movflags", "+faststart", "-progress", "pipe:1",
                  "-nostats", "-fs", str(256 * 1024 * 1024), "-f", "mp4", "-n", str(target)])
-    previous = 1
+    previous = 20
     emit(previous, "repairing")
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
         for line in proc.stdout:
             key, _, value = line.strip().partition("=")
             if key == "out_time_us" and value.lstrip("-").isdigit():
-                progress = max(1, min(98, int(98 * int(value) / (duration * 1_000_000))))
+                progress = min(98, 20 + int(78 * int(value) / (duration * 1_000_000)))
                 if progress > previous:
                     previous = progress
                     emit(progress, "repairing")
