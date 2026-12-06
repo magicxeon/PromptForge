@@ -72,6 +72,7 @@ const liveReads = [
 ];
 const liveWrites = [
   ['POST', /^\/api\/utilities\/subtitle-cleanup\/jobs$/],
+  ['POST', new RegExp('^/api/utilities/subtitle-cleanup/jobs/' + projectUuid + '/confirm$')],
   ['DELETE', new RegExp('^/api/utilities/subtitle-cleanup/jobs/' + projectUuid + '$')],
   ['PATCH', /^\/api\/cinematic\/projects\/[\w-]+\/episode-publication$/],
   ['DELETE', /^\/api\/cinematic\/production-projects\/(?:cineproj|cineseries)_[\w-]+$/],

@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, promises as fs } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { SUBTITLE_CLEANUP_DATA_DIR } from '../../config/paths.js';
+import { SubtitleCleanupOmniJob } from './SubtitleCleanupOmniJob.js';
 
 const workerPath = fileURLToPath(new URL('./repair.py', import.meta.url));
 const maxBytes = 128 * 1024 * 1024;
@@ -23,14 +24,19 @@ function validatePlan(raw) {
   if (typeof raw !== 'string' || raw.length > 4096) throw cleanupError('cleanup_invalid_plan', 400);
   let plan;
   try { plan = JSON.parse(raw); } catch { throw cleanupError('cleanup_invalid_plan', 400); }
+  if (plan?.method !== undefined && !['local', 'omni'].includes(plan.method))
+    throw cleanupError('cleanup_invalid_plan', 400);
   if (plan && Object.hasOwn(plan, 'segments')) {
     if (!Array.isArray(plan.segments) || !plan.segments.length || plan.segments.length > 16)
       throw cleanupError('cleanup_invalid_plan', 400);
     const segments = plan.segments.map(validateSegment).sort((a, b) => a.startSeconds - b.startSeconds);
     if (segments.some((item, i) => i > 0 && item.startSeconds < segments[i - 1].endSeconds))
       throw cleanupError('cleanup_invalid_plan', 400);
-    return { segments };
+    if (plan.method === 'omni' && segments.some(s => s.endSeconds - s.startSeconds > 10.00000001))
+      throw cleanupError('cleanup_ai_range_too_long', 400);
+    return plan.method === 'omni' ? { method: 'omni', segments } : { segments };
   }
+  if (plan?.method === 'omni') throw cleanupError('cleanup_invalid_plan', 400);
   return validateSegment(plan);
 }
 
@@ -45,7 +51,7 @@ function validateSegment(plan) {
   return { region: { x, y, width, height }, startSeconds, endSeconds };
 }
 
-async function writeVideo(stream, destination) {
+async function writeVideo(stream, destination, hash) {
   const file = await fs.open(destination, 'wx', 0o600);
   let size = 0;
   let header = Buffer.alloc(0);
@@ -60,6 +66,7 @@ async function writeVideo(stream, destination) {
         }
       }
       await file.writeFile(chunk);
+      hash?.update(chunk);
     }
     if (size < 12) throw cleanupError('cleanup_unsupported_media', 415);
   } finally { await file.close(); }
@@ -77,14 +84,17 @@ function stopWorker(child) {
 
 function view(job) {
   const { id, status, progress, stage, errorCode } = job;
-  return { id, status, progress, stage, ...(errorCode ? { errorCode } : {}) };
+  return { id, status, progress, stage, ...(job.omni ? { method: 'omni' } : {}),
+    ...job.quoteSummary, ...(errorCode ? { errorCode } : {}) };
 }
 
 export class SubtitleCleanupService {
-  constructor({ root = SUBTITLE_CLEANUP_DATA_DIR, launch = spawn } = {}) {
+  constructor({ root = SUBTITLE_CLEANUP_DATA_DIR, launch = spawn, omniGeneration, omniMedia } = {}) {
     this.root = path.resolve(root);
     this.jobs = new Map();
     this.launch = launch;
+    this.omni = new SubtitleCleanupOmniJob({ generation: omniGeneration, media: omniMedia,
+      launch, stopWorker, maxRunMs });
     this.sweepTimer = setInterval(() => this.sweep().catch(() => {}), 300000);
     this.sweepTimer.unref();
   }
@@ -123,9 +133,11 @@ export class SubtitleCleanupService {
     this.jobs.set(id, job);
     try {
       await fs.mkdir(dir, { mode: 0o700 });
-      await writeVideo(stream, path.join(dir, 'input.mp4'));
+      const hash = plan.method === 'omni' ? createHash('sha256') : null;
+      await writeVideo(stream, path.join(dir, 'input.mp4'), hash);
       await verify();
-      this.start(job, plan);
+      if (hash) this.omni.prepare(job, plan, verify, hash.digest('hex'));
+      else this.start(job, plan);
       return view(job);
     } catch (error) {
       this.jobs.delete(id);
@@ -194,9 +206,20 @@ export class SubtitleCleanupService {
 
   status(owner, id) { return view(this.owned(owner, id)); }
 
+  confirm(owner, id, body, verify) {
+    const job = this.owned(owner, id);
+    if (job.status !== 'awaiting_confirmation' || body?.confirmed !== true ||
+        body.estimatedCredits !== job.quoteSummary?.estimatedCredits)
+      throw cleanupError('cleanup_ai_confirmation_required', 409);
+    this.omni.confirm(job, verify);
+    return view(job);
+  }
+
   cancel(owner, id) {
     const job = this.owned(owner, id);
-    if (job.status === 'running') {
+    if (job.omni && ['running', 'awaiting_confirmation'].includes(job.status)) {
+      this.omni.cancel(job);
+    } else if (job.status === 'running') {
       job.status = job.stage = 'cancelled';
       stopWorker(job.child);
     }

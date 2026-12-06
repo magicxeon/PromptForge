@@ -3,6 +3,18 @@
   "catalogVersion": "cinematic-video-2026-11-15-flash-v15",
   "models": [
     {
+      "providerId": "gemini", "modelId": "gemini-omni-1.2-flash", "displayName": "Gemini Omni 1.2 Flash",
+      "exclusiveCapability": "subtitle_cleanup", "operations": ["video_edit"],
+      "commercialOperations": ["subtitle_cleanup"], "inputModes": ["video_edit"],
+      "durationControlMode": "exact", "durations": [3, 4, 5, 6, 7, 8, 9, 10],
+      "resolutions": ["720p"], "aspectRatios": ["16:9"], "audioModes": ["none"], "referenceImageLimit": 0,
+      "billingMetric": "output_second", "ratesByResolutionUsd": { "720p": 0.069504 },
+      "providerRateVersion": "google-omni-1.2-720p", "providerPriceSource": "https://ai.google.dev/gemini-api/docs/pricing",
+      "providerPriceSourceDate": "2026-12-06", "pricingStatus": "research_only",
+      "qualificationStatus": "internal_testing", "paidRoutingEnabled": false, "testingRoutingEnabled": true,
+      "providerApi": "interactions"
+    },
+    {
       "providerId": "gemini", "modelId": "veo-3.1-lite-generate-preview", "displayName": "Veo 3.1 Lite",
       "operations": ["text_to_video", "image_to_video", "character_to_video", "cinematic_motion_preview", "cinematic_draft_clip"], "durationControlMode": "exact", "durations": [4, 6, 8],
       "commercialOperations": ["playground_video", "cinematic_motion_preview", "cinematic_draft_clip"],

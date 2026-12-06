@@ -9,7 +9,10 @@ import "./subtitleCleanup.css";
 const endpoint = "/api/utilities/subtitle-cleanup/jobs";
 const receipt = z.object({
   id: z.string().uuid(), progress: z.number().min(0).max(100), stage: z.string(),
-  status: z.enum(["queued", "running", "completed", "failed", "cancelled"]),
+  status: z.enum(["queued", "running", "awaiting_confirmation", "completed", "failed", "cancelled"]),
+  estimatedCredits: z.number().nonnegative().optional(), estimatedOutputUsd: z.number().nonnegative().optional(), billableSeconds: z.number().optional(),
+  segmentCount: z.number().optional(),
+  method: z.enum(["local", "omni"]).optional(),
   error: z.string().nullish(), errorCode: z.string().nullish(),
 });
 type Region = { x: number; y: number; width: number; height: number };
@@ -39,6 +42,9 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
   }
   const [position, setPosition] = useState(0);
   const [sending, setSending] = useState(false);
+  const [method, setMethod] = useState<"local" | "omni">("local");
+  const [confirming, setConfirming] = useState(false);
+  const submitting = useRef(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const video = useRef<HTMLVideoElement>(null);
@@ -51,10 +57,13 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
     refetchInterval: query => active(query.state.data?.status) && !query.state.error ? 750 : false,
   });
   const data = job.data;
-  const busy = sending || (!!id && (!data || active(data.status)));
+  const awaiting = data?.status === "awaiting_confirmation";
+  const busy = sending || confirming || awaiting || (!!id && (!data || active(data.status)));
+  const displayedMethod = awaiting || (busy && data?.method === "omni") ? "omni" : method;
   const ordered = [...segments].sort((a,b) => a.start-b.start);
   const overlap = ordered.some((s,i) => i > 0 && s.start < ordered[i-1].end);
-  const valid = file && !overlap && segments.every(({start,end,region:r}) =>
+  const tooLong = method === "omni" && segments.some(s => s.end-s.start > 10);
+  const valid = file && !overlap && !tooLong && segments.every(({start,end,region:r}) =>
     start >= 0 && end > start && end <= duration && r.width > 0 && r.height > 0 &&
     r.x >= 0 && r.y >= 0 && r.x+r.width <= 100.000001 && r.y+r.height <= 100.000001);
   useEffect(() => {
@@ -108,9 +117,10 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
     }
   }
   async function run() {
-    if (!valid || busy) return;
+    if (!valid || busy || submitting.current) return;
+    submitting.current = true;
     setSending(true); setError("");
-    const plan = { segments: ordered.map(({start,end,region}) => ({ startSeconds: start, endSeconds: end,
+    const plan = { method, segments: ordered.map(({start,end,region}) => ({ startSeconds: start, endSeconds: end,
       region: Object.fromEntries(Object.entries(region).map(([field, value]) => [field, value / 100])) })) };
     try {
       const result = await apiRequest(endpoint + "?plan=" + encodeURIComponent(JSON.stringify(plan)), {
@@ -118,8 +128,28 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
       });
       client.setQueryData(["subtitle-cleanup", identityScope, result.id], result);
       sessionStorage.setItem(key, result.id); setId(result.id);
-    } catch (err) { setError(err instanceof Error ? err.message : t("failed")); }
-    finally { setSending(false); }
+    } catch (err) { setError(apiErrorText(err)); }
+    finally { setSending(false); submitting.current = false; }
+  }
+  async function confirmAi() {
+    if (!awaiting || data.estimatedCredits === undefined || submitting.current) return;
+    submitting.current = true;
+    setConfirming(true); setError("");
+    try {
+      const result = await apiRequest(endpoint + "/" + id + "/confirm", {
+        method: "POST", body: {confirmed:true, estimatedCredits:data.estimatedCredits}, schema: receipt,
+      });
+      client.setQueryData(jobKey, result);
+    } catch (err) {
+      setError(apiErrorText(err));
+      await job.refetch();
+    } finally { setConfirming(false); submitting.current = false; }
+  }
+  function apiErrorText(err: unknown) {
+    if (err instanceof Error && "code" in err && typeof err.code === "string") {
+      return t(err.code, {defaultValue: t("failed")});
+    }
+    return t("failed");
   }
   async function cancel() {
     setCancelling(true); setError("");
@@ -186,8 +216,22 @@ export default function SubtitleCleanup({ identityScope }: { identityScope: stri
           const i = Math.min(selected,remaining.length-1);
           setSegments(remaining); select(i); seek(remaining[i].start);
         }}>{t("removeRange")}</button></div></fieldset>
-        {!!duration && !valid && <p role="alert">{t(overlap ? "overlap" : "invalid")}</p>}
-        <button className="cleanup-primary" disabled={!valid || busy} onClick={run}>{t("run")}</button>
+        <fieldset className="cleanup-method" disabled={busy}><legend>{t("method")}</legend>
+          <div className="cleanup-methods">{(["local", "omni"] as const).map(option =>
+            <label key={option}><input type="radio" name="cleanup-method" checked={displayedMethod === option}
+              onChange={() => { setMethod(option); setError(""); }}/> {t(option)}</label>)}</div>
+          {displayedMethod === "omni" && <p>{t("omniDetail")}</p>}
+        </fieldset>
+        {!!duration && !valid && <p role="alert">{t(overlap ? "overlap" : tooLong ? "cleanup_ai_range_too_long" : "invalid")}</p>}
+        {!awaiting && <button className="cleanup-primary" disabled={!valid || busy} onClick={run}>{t(method === "omni" ? "estimateAi" : "run")}</button>}
+        {awaiting && <section className="cleanup-consent" aria-label={t("estimateAi")}>
+          <strong>{t("quoteAi", {credits:data.estimatedCredits, seconds:data.billableSeconds, count:data.segmentCount})}</strong>
+          {data.estimatedOutputUsd !== undefined && <p>{t("quoteOutput", {usd:data.estimatedOutputUsd.toFixed(3)})}</p>}
+          <p>{t("confirmAiDetail")}</p>
+          <small>{t("cancelAiDetail")}</small>
+          <div className="cleanup-ranges"><button className="cleanup-primary" disabled={confirming || cancelling || data.estimatedCredits === undefined}
+            onClick={confirmAi}>{t("confirmAi")}</button>
+            <button disabled={confirming || cancelling} onClick={cancel}>{t("cancel")}</button></div></section>}
         {sending && <p role="status"><ProcessingSpinner /> {t("uploading")}</p>}
         {id && !job.isError && (!data || active(data.status)) && <div className="cleanup-progress">
           <p role="status"><ProcessingSpinner /> {data ? t(data.stage, { defaultValue: t(data.status) }) : t("checking")} {data && <b>{data.progress}%</b>}</p>

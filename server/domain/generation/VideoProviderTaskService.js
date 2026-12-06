@@ -85,6 +85,15 @@ export class VideoProviderTaskService {
       });
     if (!claim.claimed) return claim.task;
     try {
+      if (request.commercialOperation === 'subtitle_cleanup') {
+        try {
+          await request.assertDispatchAllowed();
+        } catch {
+          throw Object.assign(new Error('The cleanup request is no longer authorized.'), {
+            code: 'cleanup_dispatch_cancelled', providerBillableState: 'not_billable', retryable: false
+          });
+        }
+      }
       const response = await adapter.submit({ ...request, submittedFingerprint });
       return this.repository.update(accepted.id, draft => {
         draft.providerTaskId = response.providerTaskId;
@@ -245,8 +254,8 @@ export class VideoProviderTaskService {
     });
   }
 
-  async resumeRecoverable() {
-    const tasks = await this.repository.listRecoverable({ limit: this.recoveryPolicy.batchSize, now: this.clock() });
+  async resumeRecoverable({ cleanupOwner } = {}) {
+    const tasks = await this.repository.listRecoverable({ limit: this.recoveryPolicy.batchSize, now: this.clock(), cleanupOwner });
     const results = [];
     for (const task of tasks) {
       try {

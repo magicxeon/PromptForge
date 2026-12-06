@@ -103,6 +103,7 @@ export class VideoGenerationApplicationService {
           modelark: new ModelArkSeedanceProvider()
         },
         modelAdapters: {
+          'gemini/gemini-omni-1.2-flash': omniProvider,
           'gemini/gemini-omni-1.1-flash': omniProvider,
           'gemini/gemini-omni-flash-preview': omniProvider
         }
@@ -258,6 +259,8 @@ export class VideoGenerationApplicationService {
         id: taskId,
         idempotencyKey,
         prompt: request.prompt,
+        referenceVideo: source.referenceVideo,
+        assertDispatchAllowed: workflow.assertDispatchAllowed,
         referenceImage: source.referenceImage,
         lastFrameImage: source.lastFrameImage,
         referenceImages: source.referenceImages,
@@ -338,8 +341,8 @@ export class VideoGenerationApplicationService {
     return this.taskRepository.findManyForActor(taskIds, actorContext);
   }
 
-  async resumeRecoverable() {
-    const recovered = await this.providerTaskService.resumeRecoverable();
+  async resumeRecoverable(scope) {
+    const recovered = await this.providerTaskService.resumeRecoverable(scope);
     const results = [];
     for (const task of recovered) {
       try {
@@ -487,6 +490,10 @@ export class VideoGenerationApplicationService {
 
   async #prepareValidatedRequest(input, actorContext, workflow) {
     const sourceModel = this.capabilityRegistry.resolve(input.providerId, input.modelId);
+    if ((sourceModel?.exclusiveCapability && sourceModel.exclusiveCapability !== workflow.capability)
+      || (workflow.capability === 'subtitle_cleanup' && sourceModel?.exclusiveCapability !== workflow.capability)) {
+      throw videoError('video_workflow_context_invalid', 'This model requires the subtitle cleanup workflow.', 403);
+    }
     const sourcePolicy = sourceModel?.playgroundReferencePolicy;
     assertFirstFramePolicy(input, sourceModel);
     if (workflow.capability === 'playground_video' && Array.isArray(input.references)
@@ -548,6 +555,10 @@ export class VideoGenerationApplicationService {
       request.referencePlanFingerprint = fingerprintVideoReferencePlan(request.references, request.inputMode);
     }
     const model = this.#validateModel(request);
+    if (workflow.capability === 'subtitle_cleanup') {
+      request.referencePlanFingerprint = crypto.createHash('sha256')
+        .update(JSON.stringify([workflow.projectId, workflow.sceneId, workflow.sourceDigest, request.prompt])).digest('hex');
+    }
     if (playgroundPlan) this.playgroundReferences.validateModel(playgroundPlan, model);
     request.developmentPocUnverified = model.developmentPocUnverified === true;
     request.developmentPocCredits = model.developmentPocUnverified === true
@@ -559,6 +570,9 @@ export class VideoGenerationApplicationService {
   }
 
   async #validateSource(request, actorContext, { resolveMedia, workflow, model, playgroundPlan }) {
+    if (workflow.capability === 'subtitle_cleanup') {
+      return { ...emptyResolvedSource(), referenceVideo: resolveMedia ? await workflow.readClip() : null };
+    }
     if (playgroundPlan?.trusted) {
       const source = await this.trustedSources.resolve(playgroundPlan);
       return resolveMedia ? source : emptyResolvedSource();
@@ -859,7 +873,7 @@ function toPublicTask(task) {
     resolution: task.submittedRequest?.resolution || null,
     durationSeconds: task.submittedRequest?.durationSeconds || null,
     plannedDurationSeconds: task.submittedRequest?.plannedDurationSeconds || null,
-    outputAsset: task.outputAsset || null,
+    outputAsset: task.commercialOperation === 'subtitle_cleanup' ? null : task.outputAsset || null,
     providerError: task.providerError || null,
     billingStatus: task.billingStatus || null,
     estimatedCredits: task.estimatedCredits || null,
@@ -988,6 +1002,11 @@ function normalizeWorkflowContext(value) {
   const capability = String(value.capability || '').trim();
   const generationMode = String(value.generationMode || '').trim();
   const projectId = String(value.projectId || '').trim();
+  if (capability === 'subtitle_cleanup' && generationMode === capability && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(projectId)
+    && /^\d{1,3}$/.test(String(value.sceneId)) && /^[a-f0-9]{64}$/.test(value.sourceDigest)) {
+    return { capability, generationMode, projectId, sceneId: String(value.sceneId), sourceDigest: value.sourceDigest,
+      readClip: value.readClip, assertDispatchAllowed: value.assertDispatchAllowed };
+  }
   if (capability !== 'cinematic' || generationMode !== 'cinematic_video' || !projectId) {
     throw videoError('video_workflow_context_invalid', 'Video workflow context is invalid.');
   }

@@ -11,6 +11,7 @@ import {
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_TIMEOUT_MS = 180000;
+const EDIT_OUTPUT_LIMIT = 32 * 1024 * 1024;
 const TERMINAL_FAILURES = new Set(['failed', 'cancelled', 'expired']);
 
 export class GeminiOmniProvider {
@@ -30,6 +31,10 @@ export class GeminiOmniProvider {
     this.logger = logger;
   }
 
+  preflight(request) {
+    if (request.inputMode === 'video_edit') this.#assertConfigured();
+  }
+
   async submit(request) {
     this.#assertConfigured();
     const payload = buildGeminiOmniRequest(request);
@@ -47,11 +52,12 @@ export class GeminiOmniProvider {
         durationMs: Date.now() - startedAt,
         ...summarizeVideoProviderError(error)
       });
-      throw normalizeTransportError(error, 'interaction_failed', 'not_billable');
+      throw normalizeTransportError(error, 'interaction_failed', request.inputMode === 'video_edit' ? 'unknown' : 'not_billable');
     }
 
-    const data = await parseJsonResponse(response, 'Gemini Omni submit');
-    if (!response.ok || data?.error) throw normalizeApiError(data?.error || data, response.status, 'not_billable');
+    const data = await parseJsonResponse(response, 'Gemini Omni submit', request.inputMode === 'video_edit' ? 131072 : 0);
+    if (!response.ok || data?.error) throw normalizeApiError(data?.error || data, response.status,
+      request.inputMode === 'video_edit' && response.status >= 500 ? 'unknown' : 'not_billable');
     if (!data?.id) {
       throw providerError('video_provider_interaction_missing', 'Gemini Omni did not return an Interaction ID.', false, 'unknown');
     }
@@ -83,7 +89,8 @@ export class GeminiOmniProvider {
       });
       throw normalizeTransportError(error, 'interaction_poll_failed', 'unknown');
     }
-    const data = await parseJsonResponse(response, 'Gemini Omni poll');
+    const edit = task?.commercialOperation === 'subtitle_cleanup';
+    const data = await parseJsonResponse(response, 'Gemini Omni poll', edit ? Math.ceil(EDIT_OUTPUT_LIMIT / 3) * 4 + 65536 : 0);
     if (!response.ok || data?.error) throw normalizeApiError(data?.error || data, response.status, 'unknown');
 
     const status = normalizeStatus(data.status);
@@ -134,11 +141,14 @@ export class GeminiOmniProvider {
   }
 
   async #materializeVideo(video, task, interactionId) {
-    const filePath = path.join(this.temporaryDirectory, `${safeName(task?.id || interactionId)}.mp4`);
+    const filePath = path.join(this.temporaryDirectory, `${safeName(task?.id || interactionId)}-${crypto.randomUUID()}.mp4`);
     if (typeof video.data === 'string' && video.data) {
+      if (task?.commercialOperation === 'subtitle_cleanup' && Buffer.byteLength(video.data, 'base64') > EDIT_OUTPUT_LIMIT) {
+        throw providerError('video_provider_output_too_large', 'Omni edit exceeds the output size limit.', false, 'unknown');
+      }
       const bytes = Buffer.from(video.data, 'base64');
       if (!bytes.length) throw providerError('video_provider_output_missing', 'Gemini Omni returned an empty video.', false, 'unknown');
-      await fs.writeFile(filePath, bytes);
+      await fs.writeFile(filePath, bytes, { mode: 0o600, flag: 'wx' });
       return createOutput(filePath, video, task);
     }
     if (!video.uri) throw providerError('video_provider_output_missing', 'Gemini Omni returned no downloadable video.', false, 'unknown');
@@ -146,7 +156,7 @@ export class GeminiOmniProvider {
     const fileId = extractGoogleFileId(video.uri);
     if (!fileId) throw providerError('video_provider_output_uri_invalid', 'Gemini Omni returned an invalid video URI.', false, 'unknown');
     const fileResponse = await this.#request(`/files/${encodeURIComponent(fileId)}`);
-    const fileInfo = await parseJsonResponse(fileResponse, 'Gemini Omni file');
+    const fileInfo = await parseJsonResponse(fileResponse, 'Gemini Omni file', task?.commercialOperation === 'subtitle_cleanup' ? 131072 : 0);
     if (!fileResponse.ok || fileInfo?.error) throw normalizeApiError(fileInfo?.error || fileInfo, fileResponse.status, 'unknown');
     const fileState = normalizeStatus(fileInfo.state?.name || fileInfo.state);
     if (fileState === 'failed') throw providerError('video_provider_file_processing_failed', 'Gemini Omni video processing failed.', false, 'unknown');
@@ -154,9 +164,11 @@ export class GeminiOmniProvider {
 
     const download = await this.#request(`/files/${encodeURIComponent(fileId)}:download?alt=media`);
     if (!download.ok) throw providerError('video_provider_output_download_failed', `Gemini Omni download failed with HTTP ${download.status}.`, false, 'unknown');
-    const bytes = Buffer.from(await download.arrayBuffer());
+    const bytes = task?.commercialOperation === 'subtitle_cleanup'
+      ? await readBoundedResponse(download, EDIT_OUTPUT_LIMIT)
+      : Buffer.from(await download.arrayBuffer());
     if (!bytes.length) throw providerError('video_provider_output_missing', 'Gemini Omni returned an empty video.', false, 'unknown');
-    await fs.writeFile(filePath, bytes);
+    await fs.writeFile(filePath, bytes, { mode: 0o600, flag: 'wx' });
     return createOutput(filePath, video, task);
   }
 
@@ -190,6 +202,22 @@ export class GeminiOmniProvider {
 }
 
 export function buildGeminiOmniRequest(request = {}) {
+  if (request.inputMode === 'video_edit') {
+    const clip = request.referenceVideo;
+    if (request.modelId !== 'gemini-omni-1.2-flash' || !Buffer.isBuffer(clip) || !clip.length
+      || clip.length > 12 * 1024 * 1024 || !String(request.prompt || '').trim()) {
+      throw providerError('video_edit_input_invalid', 'Omni requires a bounded MP4 edit clip.', false, 'not_billable');
+    }
+    return {
+      model: request.modelId, background: true, store: true, stream: false,
+      input: [{ type: 'user_input', content: [
+        { type: 'video', mime_type: 'video/mp4', data: clip.toString('base64') },
+        { type: 'text', text: request.prompt }
+      ] }],
+      response_format: { type: 'video', aspect_ratio: request.aspectRatio, resolution: request.resolution,
+        duration: String(request.durationSeconds) + 's', delivery: 'uri' }
+    };
+  }
   const task = resolveOmniTask(request);
   const sourcePrompt = String(request.prompt || '').trim();
   if (!sourcePrompt) throw providerError('video_prompt_required', 'Gemini Omni requires a video prompt.', false, 'not_billable');
@@ -257,9 +285,27 @@ function normalizeStatus(value) {
   return String(value || 'processing').trim().toLowerCase();
 }
 
-async function parseJsonResponse(response, operation) {
+async function readBoundedResponse(response, maxBytes) {
+  const tooLarge = () => providerError('video_provider_output_too_large', 'Omni edit exceeds the output size limit.', false, 'unknown');
+  if (!response.body) throw providerError('video_provider_response_invalid', 'Gemini Omni returned an empty response.', false, 'unknown');
+  if (Number(response.headers?.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    if (length > maxBytes) throw tooLarge();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+
+async function parseJsonResponse(response, operation, maxBytes = 0) {
+  const bytes = maxBytes ? await readBoundedResponse(response, maxBytes) : null;
   try {
-    return await response.json();
+    return bytes ? JSON.parse(bytes.toString('utf8')) : await response.json();
   } catch {
     throw providerError('video_provider_response_invalid', `${operation} returned invalid JSON.`, false, 'unknown');
   }
@@ -305,7 +351,7 @@ function summarizeOmniRequest(request, payload) {
     estimateId: String(request.estimateId || ''),
     model: String(payload.model || ''),
     operation: String(request.operation || ''),
-    omniTask: payload.generation_config.video_config.task,
+    omniTask: payload.generation_config?.video_config?.task || 'edit',
     aspectRatio: String(request.aspectRatio || ''),
     delivery: payload.response_format.delivery,
     referenceCount: request.referenceImage ? 1 : 0,

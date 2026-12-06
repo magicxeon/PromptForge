@@ -90,6 +90,16 @@ export async function listenServer(composition, { env = process.env,
         videoRecoveryMonitor = new VideoRecoveryMonitor({ recover: () => videoGenerationApplicationService.resumeRecoverable() });
         videoRecoveryMonitor.start();
       }
+    } else if (authRuntime.enabled && authRuntime.role === 'admin' && authRuntime.liveGeneration && authRuntime.actorId) {
+      const generation = app.locals.modelPromptForge?.videoGenerationApplicationService;
+      if (generation) {
+        const { VideoRecoveryMonitor } = await loadRecovery();
+        videoRecoveryMonitor = new VideoRecoveryMonitor({
+          recover: () => generation.resumeRecoverable({ cleanupOwner: authRuntime.actorId })
+        });
+        await videoRecoveryMonitor.runOnce();
+        videoRecoveryMonitor.start();
+      }
     }
     return { server, shutdown };
   } catch {

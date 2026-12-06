@@ -28,6 +28,17 @@ async function fixture(t, overrides = {}) {
   return { repository, service, adapter, mediaPersister, task, advance: ms => { now += ms; }, now: () => now, polls: () => polls, copies: () => copies };
 }
 
+test('local cleanup recovery only polls matching operations owned by the local actor', async t => {
+  const f = await fixture(t);
+  for (const [id, ownerUserId] of [['own', actor.userId], ['other', 'different-actor']]) {
+    await f.repository.createAccepted({ ...f.task, id, ownerUserId, idempotencyKey: id,
+      commercialOperation: 'subtitle_cleanup' });
+  }
+  const recovered = await f.service.resumeRecoverable({ cleanupOwner: actor.userId });
+  assert.deepEqual(recovered.map(task => task.id), ['own']);
+  assert.equal(f.polls(), 1);
+});
+
 test('healthy polling persists deadline and backoff across restart; equality stops without touching billing', async t => {
   const f = await fixture(t);
   const first = await f.service.pollTask(f.task.id);

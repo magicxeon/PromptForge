@@ -26,6 +26,8 @@ export function registerSubtitleCleanupRoutes(app, service = new SubtitleCleanup
     const job = await service.create(owner, req, req.query.plan, verify);
     res.status(202).json(job);
   });
+  route('post', '/:id/confirm', (req, res, owner, verify) =>
+    res.status(202).json(service.confirm(owner, req.params.id, req.body, verify)));
   route('get', '/:id', (req, res, owner) => res.json(service.status(owner, req.params.id)));
   route('delete', '/:id', (req, res, owner) => res.json(service.cancel(owner, req.params.id)));
   route('get', '/:id/output', (req, res, owner) => sendPrivate(req, res, {

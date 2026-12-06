@@ -42,13 +42,17 @@ export class CreditReservationService {
       if (Number(request.outputCount ?? 1) !== 1) throw new TypeError('Video quotes require one output.');
       preview = calculateVideoPricingPreview(model, request, policy, { now });
       const runtime = getAuthRuntime();
+      const cleanup = generationMode === 'subtitle_cleanup' && model.exclusiveCapability === generationMode
+        && request.commercialOperation === generationMode && request.operation === 'video_edit';
       if (policy.videoActualUsage?.localAdminConfiguredRateFallback === true
-        && generationMode === 'playground_video' && runtime.enabled === true
+        && (generationMode === 'playground_video' || cleanup) && runtime.enabled === true
         && runtime.role === 'admin' && runtime.liveGeneration === true && runtime.actorId === userId) {
         localAdminTestCredits = Number(process.env.CINEMATIC_VIDEO_POC_CREDITS ?? 1);
         if (!Number.isInteger(localAdminTestCredits) || localAdminTestCredits < 1 || localAdminTestCredits > 10)
           throw new TypeError('Local Video test Credits must be between1 and10.');
         localConfiguredRate = true;
+      } else if (cleanup) {
+        throw new TypeError('Omni cleanup currently requires local admin test pricing.');
       } else if (policy.videoActualUsage?.enabled === true) {
         videoSettlement = createVideoSettlementSnapshot(model, request, policy, preview);
       }

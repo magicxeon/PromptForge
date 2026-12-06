@@ -3,7 +3,7 @@ import { promises as fs, createReadStream, createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { OUTPUTS_DIR } from '../../config/paths.js';
+import { OUTPUTS_DIR, SUBTITLE_CLEANUP_DATA_DIR } from '../../config/paths.js';
 import { assetRepo } from '../../repositories/assets/AssetRepository.js';
 import { videoPosterService } from './VideoPosterService.js';
 import { videoMediaProbeService } from './VideoMediaProbeService.js';
@@ -16,6 +16,7 @@ export class CinematicVideoAssetService {
     posterService = videoPosterService,
     probeService = videoMediaProbeService,
     outputsDirectory = OUTPUTS_DIR,
+    subtitleCleanupDirectory = SUBTITLE_CLEANUP_DATA_DIR,
     fetchImpl = globalThis.fetch,
     maxBytes = DEFAULT_MAX_BYTES,
     readinessTtlMs = 30_000,
@@ -25,6 +26,7 @@ export class CinematicVideoAssetService {
     this.posterService = posterService;
     this.probeService = probeService;
     this.outputsDirectory = outputsDirectory;
+    this.subtitleCleanupDirectory = subtitleCleanupDirectory;
     this.fetchImpl = fetchImpl;
     this.maxBytes = maxBytes;
     this.readinessTtlMs = readinessTtlMs;
@@ -46,6 +48,24 @@ export class CinematicVideoAssetService {
   }
 
   async persistVideoOutput({ task, output }) {
+    if (task.commercialOperation === 'subtitle_cleanup') {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(task.projectId)
+        || !/^videotask_[a-f0-9]{20}$/.test(task.id) || !output?.filePath || output.mimeType !== 'video/mp4') {
+        throw new Error('Invalid private cleanup output');
+      }
+      const directory = path.join(this.subtitleCleanupDirectory, task.projectId);
+      if (await fs.realpath(directory) !== path.join(await fs.realpath(this.subtitleCleanupDirectory), task.projectId))
+        throw new Error('Invalid private cleanup directory');
+      const target = path.join(directory, task.id + '.mp4');
+      const temporary = target + '.' + crypto.randomUUID() + '.partial';
+      try {
+        await copyBoundedFile(output.filePath, temporary, 32 * 1024 * 1024);
+        await fs.rename(temporary, target);
+      } finally {
+        await fs.rm(temporary, { force: true });
+      }
+      return { id: task.id, mimeType: 'video/mp4' };
+    }
     const existing = await this.assetRepository.findBySourceJobIdForOwner(task.id, task.ownerUserId, 'cinematic_video_output');
     if (existing) return toOutputAsset(await this.#ensureMediaEvidence(existing, task, output));
     const extension = extensionForMime(output?.mimeType);

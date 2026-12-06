@@ -19,7 +19,7 @@ const INPUT_MODES = new Set([
 const LEGACY_INPUT_OPERATIONS = new Set(['text_to_video', 'image_to_video', 'character_to_video']);
 const COMMERCIAL_OPERATIONS = new Set([
   'playground_video', 'cinematic_motion_preview', 'cinematic_draft_clip',
-  'cinematic_final_clip', 'cinematic_audio', 'cinematic_final_assembly'
+  'cinematic_final_clip', 'cinematic_audio', 'cinematic_final_assembly', 'subtitle_cleanup'
 ]);
 const DEVELOPMENT_POC_WARNING_CODE = 'video_model_unverified_development_poc';
 const AUTHORIZED_PORTRAIT_POLICY = 'provider_authorized_asset_required';
@@ -83,7 +83,7 @@ export class VideoCapabilityRegistry {
         : catalog.catalogVersion,
       runtimeControlVersion: this.availabilityPolicy.getVersion(),
       models: catalog.models.map(model => this.#effectiveModel(model)).filter(model => (
-        (includeResearch
+        !model.exclusiveCapability && (includeResearch
           || model.paidRoutingEnabled === true
           || (includeTesting && model.testingRoutingEnabled === true))
         && this.availabilityPolicy.evaluate({
@@ -352,6 +352,7 @@ function inferInputMode(referenceCount) {
 }
 
 function adapterOperation(legacyOperation, inputMode, input) {
+  if (inputMode === 'video_edit') return 'video_edit';
   if (LEGACY_INPUT_OPERATIONS.has(legacyOperation)) return legacyOperation;
   if (inputMode === 'text_to_video') return 'text_to_video';
   if (inputMode === 'multimodal_reference' && (input.characterProfileId || input.characterProfileVersionId)) {

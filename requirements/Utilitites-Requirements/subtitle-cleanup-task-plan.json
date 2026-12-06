@@ -3,6 +3,105 @@
   "requirement": "requirements/Utilitites-Requirements/subtitle-cleanup.md",
   "tasks": [
     {
+      "id": "omni-provider",
+      "title": "Generation provider and credit bridge",
+      "complexity": "complex",
+      "reason": "Generation provider and credit bridge",
+      "owner": "backend-platform-architect",
+      "ownerAgentId": "/root/cloud",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [
+        "financial",
+        "privacy"
+      ],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "server/providers/",
+        "server/domain/generation/"
+      ],
+      "status": "review",
+      "acceptance": [
+        "Only a confirmed owner quote can dispatch a private clip; no duplicate charges"
+      ],
+      "reviewers": [
+        "qa-release-engineer",
+        "security-reviewer",
+        "commercial-financial-integrity",
+        "backend-platform-architect"
+      ],
+      "evidence": [{"check":"Only a confirmed owner quote can dispatch a private clip; no duplicate charges","result":"passed","reference":"test/subtitleCleanupOmniGeneration.test.js"}],
+      "reviews": [{"role":"security-reviewer","result":"passed","reference":"test/subtitleCleanupOmniGeneration.test.js","agentId":"/root/omni_review"},{"role":"commercial-financial-integrity","result":"passed","reference":"test/subtitleCleanupOmniGeneration.test.js","agentId":"/root/omni_review"},{"role":"qa-release-engineer","result":"passed","reference":"test/subtitleCleanupOmniGeneration.test.js","agentId":"/root/omni_review"}],
+      "handoff": "Offline checks passed. Live reconstruction quality needs a user-confirmed clip."
+    },
+    {
+      "id": "omni-media",
+      "title": "Utilities job and media assembly",
+      "complexity": "complex",
+      "reason": "Utilities job and media assembly",
+      "owner": "api-service-engineer",
+      "ownerAgentId": "/root/job",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [
+        "privacy"
+      ],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "server/domain/subtitle-cleanup/",
+        "server/app/routes/subtitleCleanupRoutes.js"
+      ],
+      "status": "review",
+      "acceptance": [
+        "Send bounded silent extracts and keep original audio and timeline"
+      ],
+      "reviewers": [
+        "qa-release-engineer",
+        "security-reviewer"
+      ],
+      "evidence": [{"check":"Send bounded silent extracts and keep original audio and timeline","result":"passed","reference":"requirements/Utilitites-Requirements/subtitle-cleanup.md"}],
+      "reviews": [{"role":"security-reviewer","result":"passed","reference":"requirements/Utilitites-Requirements/subtitle-cleanup.md","agentId":"/root/omni_review"},{"role":"qa-release-engineer","result":"passed","reference":"requirements/Utilitites-Requirements/subtitle-cleanup.md","agentId":"/root/omni_review"}],
+      "handoff": "Offline checks passed. Live reconstruction quality needs a user-confirmed clip."
+    },
+    {
+      "id": "omni-controls",
+      "title": "Utilities mode selection and confirmation",
+      "complexity": "complex",
+      "reason": "Utilities mode selection and confirmation",
+      "owner": "frontend-engineer",
+      "ownerAgentId": "/root",
+      "capabilities": [
+        "subtitle-cleanup"
+      ],
+      "risks": [
+        "user-facing"
+      ],
+      "uncertain": false,
+      "contractChanged": true,
+      "dependsOn": [],
+      "writeScope": [
+        "web-next/src/features/utilities/",
+        "web-next/src/locales/"
+      ],
+      "status": "review",
+      "acceptance": [
+        "AI estimate and explicit confirmation are distinct from running local cleanup"
+      ],
+      "reviewers": [
+        "qa-release-engineer",
+        "ux-ui-product-designer"
+      ],
+      "evidence": [{"check":"AI estimate and explicit confirmation are distinct from running local cleanup","result":"passed","reference":"web-next/test/subtitle-cleanup-ai-check.mjs"}],
+      "reviews": [],
+      "handoff": "Offline checks passed. Live reconstruction quality needs a user-confirmed clip."
+    },
+    {
       "id": "media",
       "title": "Process subtitle frames locally",
       "complexity": "complex",

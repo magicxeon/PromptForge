@@ -24,6 +24,12 @@
 .cleanup input:not([type=file]) {width:100%;min-width:0;box-sizing:border-box}
 .cleanup fieldset {border:0;padding:0;margin:1rem 0}
 .cleanup legend {font-weight:650;margin-bottom:.6rem}
+.cleanup-methods {display:flex;gap:.6rem;flex-wrap:wrap}
+.cleanup-methods label {display:flex;align-items:center;gap:.5rem;border:1px solid #c7d7ce;border-radius:8px;padding:.55rem .75rem;cursor:pointer}
+.cleanup-methods label:has(:checked),.cleanup-consent {background:#eef6f0;border:1px solid #648572}
+.cleanup .cleanup-methods input[type=radio] {width:1rem;accent-color:#245d47}
+.cleanup-consent {padding:1rem;border-radius:10px}
+.cleanup-method p,.cleanup-consent p {font-size:.94rem}
 .cleanup details {margin:1rem 0}.cleanup summary {cursor:pointer;margin-bottom:.6rem}
 .cleanup .cleanup-primary {background:#245d47;color:white;border-radius:8px;padding:.65em 1em;display:inline-flex;gap:.5em;align-items:center;text-decoration:none}
 .cleanup .cleanup-primary:disabled {opacity:.5}

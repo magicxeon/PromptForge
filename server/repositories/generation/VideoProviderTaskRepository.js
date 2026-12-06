@@ -75,8 +75,10 @@ export class VideoProviderTaskRepository {
     return task ? structuredClone(task) : null;
   }
 
-  listRecoverable({ limit = 24, now = Date.now() } = {}) {
+  listRecoverable({ limit = 24, now = Date.now(), cleanupOwner } = {}) {
     return this.#read().then(data => data.tasks
+      .filter(task => cleanupOwner === undefined || (task.ownerUserId === cleanupOwner
+        && task.commercialOperation === 'subtitle_cleanup'))
       .filter(task => shouldRecover(task))
       .filter(task => !(Date.parse(task.recovery?.nextCheckAt) > now)
         || Date.parse(task.recovery?.deadlineAt) <= now)
