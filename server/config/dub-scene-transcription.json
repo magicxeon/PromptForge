@@ -7,7 +7,7 @@
     "alignment": {"onsetToleranceMs":120,"endingToleranceMs":180,"significantPauseMs":180,"pauseToleranceMs":120,"batchTailAllowanceMs":250,"speechTailMs":500},
     "maxCallsPerRevision": 25
   },
-  "maxDurationMs": 300000,
+  "maxDurationMs": 420000,
   "chunking": {
     "targetMs": 35000,
     "maxMs": 45000,

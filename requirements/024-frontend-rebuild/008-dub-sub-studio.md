@@ -12,6 +12,8 @@
 
 ### ถอดซับเพิ่มเฉพาะช่วงที่ขาด
 
+ในโปรเจกต์ที่มีซับอยู่แล้ว ผู้ใช้ลากบนคลื่นเสียงต้นฉบับเพื่อไฮไลต์ช่วงที่ตกหล่นได้ทั้งสองทิศ คลิกครั้งเดียวยังใช้เลื่อนไปฟังตำแหน่งนั้น เมื่อเลือกช่วงให้แสดงเวลาเริ่ม–จบและคำสั่งถอดด้วย Gemini หากทับซับเดิมให้แจ้งและให้เลือกใหม่ ก่อนเพิ่มบทที่ถอดและแปลแล้วให้ตรวจตัวอย่างที่เวลาเดิมในคลิป ใช้ขั้นตอนยืนยันและเพิ่มซับเฉพาะช่วงที่มีอยู่
+
 เมื่อเปิดหน้าถอดใหม่ในโปรเจกต์ที่มีบท ให้ตรวจประโยคที่ขาดบทพากย์หรือเสียงพากย์ของภาษาที่เลือกเป็นอันดับแรก ใช้เกณฑ์เดียวกับหน้าพากย์ทั้งเรื่อง แสดงเวลา ข้อความ และสิ่งที่ต้องเติมสำหรับแต่ละประโยค ให้เปิดแก้ประโยคนั้นหรือแปลข้อความเดิมโดยตรง การตรวจนี้ไม่ส่งเสียงให้ Gemini ผู้ใช้ยังเลือกถอดทั้งคลิปหรือระบุช่วงเวลาที่ได้ยินบทตกหล่นเองได้
 
 เมื่อมีบทอยู่แล้ว ให้ผู้ใช้เลือกถอดทั้งคลิปหรือเลือกช่องว่างบนไทม์ไลน์หนึ่งช่วงในหน้าต่าง Gemini แสดงเวลาเริ่มและสิ้นสุดก่อนส่ง รวมช่องว่างก่อนบทแรกและหลังบทสุดท้าย ช่องว่างหมายถึงช่วงที่ยังไม่มีซับ ซึ่งอาจเป็นช่วงเงียบได้
@@ -194,7 +196,11 @@ Gemini scene preview must accept chronological recovery of complete cues returne
 
 From Dialogue, one confirmation starts automatic audio segmentation, transcription and translation. The operator supplies story context once. Detect likely speech locally, preserve quiet syllables with configurable padding on both sides, group nearby speech and omit extended silence. Keep original media offsets through each cut. Bound clip length and concurrent Gemini calls in server JSON.
 
+Accept a clip or selected interval up to and including seven minutes. Budget the local 16 kHz mono PCM analysis buffer by duration and enforce the provider byte limit on each outgoing WAV. Verify a clip over five minutes, the seven-minute boundary and rejection above it with no live provider calls.
+
 Each part receives the same language, era, synopsis and available character context. Known characters are candidates. A model suggestion requires review before applying a speaker name. Uncertain speakers can remain unidentified. Present one chronological preview with editable speaker attribution. Preserve existing subtitles and casting until the operator applies the preview.
+
+When adding a reviewed interval, wait for the project save before dismissing the preview. Select the first added cue and show its translation on the subtitle track beneath the waveform, including when Gemini identifies a speaker. A failed save keeps the preview available for retry without transcribing again. Architecture map unchanged.
 
 Display completed and total parts from server progress. On a known failure, retain successful parts privately for the same actor, project revision, model, language and segmentation settings. An explicit retry sends only missing parts. Duplicate submissions reuse the existing request. An uncertain provider outcome requires separate handling to avoid silently paying twice.
 
@@ -203,5 +209,7 @@ Display completed and total parts from server progress. On a known failure, reta
 **แผงบทสนทนาใน Editor (รอปรับ UI)** จัดหัวข้อ “บทสนทนา” และตัวเลือกภาษาให้ตรงแนว ใช้ระยะขอบและช่องไฟสม่ำเสมอ เมื่อยังไม่มีบท ให้พื้นที่ว่างแสดงข้อความสั้นว่า “ยังไม่มีบทสนทนา” พร้อมปุ่มหลัก “ถอดและแปลด้วย Gemini” ที่เห็นได้ทันที เมื่อมีบทแล้ว ให้พื้นที่หลักกับรายการประโยคและช่องค้นหา ลดน้ำหนักปุ่มถอดใหม่ และให้ประโยคที่กำลังเล่นยังโดดเด่น ตรวจทั้งสองสถานะที่ความกว้างของแผงจริง รวมถึงแผงแคบบนมือถือ
 **กรณีถอดเสียงครบจำนวนคำขอ (รอปรับ UI)** ใช้กล่อง Warning ตาม [ข้อกำหนด UI กลาง](../Knowledge/ui-design-system-and-visual-language.md) ในหน้าต่างถอดเสียง ระบุขีดจำกัดตามค่าที่ระบบใช้จริง ขอบเขตที่ถึงขีดจำกัด และวิธีดำเนินการต่อ ส่วนการประมวลผลที่ล้มเหลวให้ใช้กล่อง Error ที่แยกออกจากคำอธิบายฟอร์มอย่างชัดเจน
 Scene transcription allows 99 distinct requests per project revision by default, including failed attempts. Operators can change `maxRequestsPerRevision` in `server/config/dub-scene-transcription.json`. Keep `maxRetainedRequestsPerProject` at least as large as the per-revision limit so receipt storage can accommodate every permitted attempt.
+
+Manual take selection may overlap adjacent dialogue. Fit the chosen take against its own cue and media bounds, preserve neighboring takes, and retain explicit confirmation for a cue overrun. Automatic batch placement continues to reserve neighboring slots.
 
 **ผลการปรับ UI แผงบทสนทนาและหน้าต่างถอดเสียง** ดำเนินการทั้งสองรายการข้างต้นแล้ว ใช้ StatusNotice ร่วมสำหรับ Warning และ Error และแสดงจำนวนคำขอจาก backend เมื่อถึงเพดานของเวอร์ชัน ตรวจ typecheck และ browser journey ที่ความกว้าง 390, 820 และ 1440 พิกเซล รวมถึงการเปิดหน้าต่าง ส่งคำขอ เห็นกล่องเตือน และคงข้อมูลในฟอร์ม

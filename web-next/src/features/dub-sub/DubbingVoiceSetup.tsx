@@ -14,9 +14,12 @@ import { useWorkspaceCredits } from "../../lib/workspaceConfig";
 import { createSpeechRequest } from "./speechRequest";
 import { Dialog } from "./Dialog";
 import "./dubbingVoiceSetup.css";
+import { VoiceFilters, useVoiceFilters, voiceGenre } from "./VoiceFilters";
 
 type ReturnProps = { onReturn?: (voice?: CustomVoice) => void };
 const feature = "dub-seed-voice-preview";
+type PreviewSession = { samples: { operationId: string; voiceId: string }[]; selected: string };
+const choicesFeature = feature + "-choices";
 type DesignQuote = { price: Awaited<ReturnType<typeof voiceApi.quoteVoiceDesign>>; input: VoiceDesignInput; requestId: string };
 const workingStates = ["admitting", "queued", "dispatching", "delivered"];
 const genres = Object.entries(dubbingGenres);
@@ -24,11 +27,11 @@ function genreOf(description: string) {
   return genres.find(([, phrase]) => description.trimEnd().toLowerCase().endsWith(phrase.toLowerCase()));
 }
 
-function Sample({ src, label }: { src: string; label: string }) {
+function Sample({ src, label, autoPlay }: { src: string; label: string; autoPlay: boolean }) {
   const { t } = useTranslation("seedSetup");
   const media = usePrivateImage(src);
   if (media.error) return <button type="button" onClick={media.retry}>{t("retryAudio")}</button>;
-  return media.url ? <audio controls preload="metadata" src={media.url} aria-label={label} /> : <ProcessingSpinner className="small-spinner" />;
+  return media.url ? <audio controls autoPlay={autoPlay} preload="metadata" src={media.url} aria-label={label} /> : <ProcessingSpinner className="small-spinner" />;
 }
 
 function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?: number }) {
@@ -36,7 +39,12 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
   const client = useQueryClient();
   const [playing, setPlaying] = useState("");
   const [failedSample, setFailedSample] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filters, setFilters] = useVoiceFilters();
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(filters.search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [filters.search]);
   const [editing, setEditing] = useState<CustomVoice | null>(null);
   const [draftName, setDraftName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,9 +83,9 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
     } finally { setDeleting(false); deleteLock.current = false; }
   }
   const list = useInfiniteQuery({
-    queryKey: ["dubVoice", scope, "savedSeedVoices", filter],
+    queryKey: ["dubVoice", scope, "savedSeedVoices", filters.gender, filters.genre, search],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor: pageParam, modelId: config.modelId, voiceGender: filter })),
+    queryFn: ({ pageParam }) => voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor: pageParam, modelId: config.modelId, voiceGender: filters.gender, genre: filters.genre, search })),
     getNextPageParam: page => page.nextCursor || undefined,
   });
   const voices = list.data?.pages.flatMap(page => page.items).filter(v => v.modelId === config.modelId && v.savedAt && v.lifecycleState === "ready") ?? [];
@@ -102,14 +110,11 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
     };
   }, [playing, media.url, media.error]);
   return <section className="seed-setup-list">
-    <header className="seed-list-heading"><h2>{t("savedVoices")}</h2>
-      <select aria-label={t("filterGender")} value={filter} onChange={e => { setFilter(e.target.value); setPlaying(""); }}>
-        <option value="">{t("allGenders")}</option>
-        {["female", "male"].map(k => <option key={k} value={k}>{t(k)}</option>)}
-      </select></header>
+    <header className="seed-list-heading"><h2>{t("savedVoices")}</h2></header>
+    <VoiceFilters value={filters} change={next => { setFilters(next); setPlaying(""); }} />
     {list.isPending && <ProcessingSpinner className="small-spinner" />}
     {list.isError && <button type="button" onClick={() => void list.refetch()}>{t("reload")}</button>}
-    {!list.isPending && !list.isError && !voices.length && <p>{t(filter ? "noMatches" : "empty")}</p>}
+    {!list.isPending && !list.isError && !voices.length && <p role="status">{t(Object.values(filters).some(Boolean) ? "noMatches" : "empty")}</p>}
     <ul>{voices.map(v => <li key={v.id}>
       <div className="seed-voice-info">
       {editing?.id === v.id ? <form className="seed-inline-rename" onSubmit={e => { e.preventDefault(); void rename(); }}>
@@ -118,7 +123,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
         <button type="button" aria-label={t("cancel")} title={t("cancel")} disabled={saving} onClick={() => setEditing(null)}><X size={17} /></button>
         {renameError && <small role="alert">{renameError}</small>}
       </form> : <div className="seed-voice-title"><strong>{v.name}</strong><button title={t("rename")} aria-label={t("rename") + " " + v.name} disabled={saving} onClick={() => { setEditing(v); setDraftName(v.name); setRenameError(""); }}><Pencil size={15} /></button></div>}
-      <small>{[t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + (v.genre || genreOf(v.designPrompt)?.[0] || "none")), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small></div>
+      <small>{[t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + voiceGenre(v)), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small></div>
       <div className="seed-voice-actions">
       <button type="button" onClick={() => { setFailedSample(""); setPlaying(playing === v.id ? "" : v.id); }}>
         {playing === v.id ? <Square size={15} fill="currentColor" /> : <Play size={15} />}
@@ -161,7 +166,19 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
   const [quote, setQuote] = useState<DesignQuote | null>(null);
   const creditsEnabled = useWorkspaceCredits();
   const [opId, setOpId] = useState(initialId);
-  const replacedPreview = useRef<CustomVoice | null>(null);
+  const [autoPlayId, setAutoPlayId] = useState("");
+  const [session, setSession] = useState(() => readActorScopedDraft<PreviewSession>({
+    actorId, feature: choicesFeature, schemaVersion: 1, fallback: { samples: [], selected: "" },
+  }));
+  function remember(next: PreviewSession) {
+    writeActorScopedDraft({ actorId, feature: choicesFeature, schemaVersion: 1, payload: next });
+    setSession(next);
+  }
+  function showOperation(id: string) {
+    setAutoPlayId("");
+    writeActorScopedDraft({ actorId, feature, schemaVersion: 1, payload: id });
+    setOpId(id);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
@@ -181,17 +198,14 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
   const candidate = op.data?.customVoice;
   const previewReady = candidate?.lifecycleState === "ready";
   useEffect(()=>{
-    const previous=replacedPreview.current;
-    if (!previewReady || !previous || previous.id===candidate.id) return;
-    replacedPreview.current=null;
-    // Only retire the superseded draft once its replacement can be played.
-    if (!previous.savedAt) void voiceApi.deleteCustomVoice(previous.id,{onlyIfUnsaved:true}).catch(()=>{ /* Keep the old preview when cleanup is unavailable. */ });
-  },[previewReady,candidate]);
+    if (!previewReady || session.samples.some(item => item.operationId === opId)) return;
+    remember({ samples: [...session.samples, { operationId: opId, voiceId: candidate.id }], selected: opId });
+  },[previewReady,candidate,session,opId]);
   const missing = op.error && "status" in op.error && op.error.status === 404;
   const unavailable = op.data?.status === "succeeded" && !previewReady;
   const valid = name.trim() && language && sampleText.trim() && (!policy.maxDesignLength || description.length <= Number(policy.maxDesignLength)) && (mode === "description" ? description.trim() : file);
   const waiting = !!opId && !op.isError && !previewReady && (!op.data || workingStates.includes(op.data.status));
-  const locked = (!!opId && !previewReady) || busy || suggesting;
+  const locked = (!!opId && (!previewReady || !!candidate?.savedAt)) || busy || suggesting;
   const restored = useRef(false);
   useEffect(()=>{
     if (!initialId || restored.current || !op.data) return;
@@ -245,8 +259,9 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
     catch (e) {
       if (!alive.current || getIdentitySnapshot().epoch !== epoch) return;
       const issue = e instanceof Error ? e.message : "";
+      const code = e && typeof e === "object" && "code" in e ? String(e.code) : "";
       setError(issue === "referenceFile" || issue === "referenceDuration" ? t(issue)
-        : t("failed", { code: e && typeof e === "object" && "code" in e ? String(e.code) : "" }));
+        : code === "voice_custom_limit" ? t("voiceLimit") : t("failed", { code }));
     } finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function prepareSample() {
@@ -274,23 +289,38 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
     void run(verify => submitDesign(quote.input, quote.price.id, quote.requestId, verify));
   }
   async function submitDesign(input: VoiceDesignInput, id: string, requestId: string, verify: () => void) {
-    if (previewReady) replacedPreview.current=candidate;
-    setEditedPreview(false);
     writeActorScopedDraft({ actorId, feature, schemaVersion: 1, payload: id });
+    try {
+      const submitted = await voiceApi.designVoice({ ...input, quoteId: id, requestId });
+      verify();
+      client.setQueryData(["dubVoice", scope, "operation", id], submitted);
+    } catch (e) {
+      verify();
+      if (e && typeof e === "object" && "code" in e && e.code === "voice_custom_limit") {
+        if (opId) writeActorScopedDraft({ actorId, feature, schemaVersion: 1, payload: opId });
+        else removeActorScopedDraft(actorId, feature);
+      } else {
+        setOpId(id);
+        setAutoPlayId(id);
+        setEditedPreview(false);
+      }
+      throw e;
+    }
+    setEditedPreview(false);
+    setAutoPlayId(id);
     setOpId(id);
-    const submitted = await voiceApi.designVoice({ ...input, quoteId: id, requestId });
-    verify();
-    client.setQueryData(["dubVoice", scope, "operation", id], submitted);
     setQuote(null);
   }
   function reset() {
-    const previous=replacedPreview.current;
-    if (previous) {
-      replacedPreview.current=null;
-      setOpId(previous.operationId); setEditedPreview(true); setQuote(null); setError("");
-      writeActorScopedDraft({actorId,feature,schemaVersion:1,payload:previous.operationId});
+    const remaining = session.samples.filter(sample => sample.operationId !== opId);
+    if (remaining.length) {
+      const selected = remaining.find(sample => sample.operationId === session.selected)?.operationId || remaining[0].operationId;
+      remember({ samples: remaining, selected });
+      showOperation(selected); setEditedPreview(true); setQuote(null); setError("");
       return;
     }
+    removeActorScopedDraft(actorId, choicesFeature);
+    setSession({ samples: [], selected: "" });
     removeActorScopedDraft(actorId, feature);
     onReset();
     setOpId(""); setQuote(null); setError("");
@@ -302,10 +332,20 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
     });
   }
   function save() {
-    if (!candidate || !previewReady) return;
+    if (!candidate || !previewReady || session.selected !== opId) return;
     void run(async verify => {
       const saved = candidate.savedAt ? candidate : await voiceApi.saveCustomVoice(candidate.id);
       verify();
+      client.setQueryData(operationKey, { ...op.data, customVoice: saved });
+      for (const sample of session.samples) {
+        if (sample.voiceId === saved.id) continue;
+        try { await voiceApi.deleteCustomVoice(sample.voiceId, { onlyIfUnsaved: true }); }
+        catch (issue) {
+          if (!(issue && typeof issue === "object" && "status" in issue && issue.status === 404)) throw issue;
+        }
+        verify();
+      }
+      removeActorScopedDraft(actorId, choicesFeature);
       removeActorScopedDraft(actorId, feature);
       void client.invalidateQueries({ queryKey: ["dubVoice", scope] });
       onSaved(saved);
@@ -361,15 +401,18 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
     </Dialog>}
     {opId && !waiting && <div className="seed-preview" aria-live="polite">
       {previewReady ? <>
+        <label>{t("chooseSample")}<select disabled={busy || suggesting || !!candidate.savedAt} value={session.selected} onChange={e => {
+          const selected = e.target.value;
+          remember({ ...session, selected }); showOperation(selected); setQuote(null); setError("");
+        }}>{session.samples.map((sample, index) => <option key={sample.operationId} value={sample.operationId}>{t("sampleNumber", { number: index + 1 })}</option>)}</select></label>
         <strong>{candidate.name}</strong>
         {op.data?.snapshot?.directionSource === "form" && <small>{t("formDirection")}</small>}
-        {mode === "reference" && fileUrl && <label>{t("recording")}<audio src={fileUrl} controls /></label>}
         {op.data?.snapshot?.providerPrompt && <details><summary>{t("sentPrompt")}</summary>
           <p style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>{op.data.snapshot.providerPrompt}</p></details>}
-        <label>{t("preview")}<Sample src={candidate.audioUrl} label={t("preview")} /></label>
+        <label>{t("preview")}<Sample key={candidate.id} src={candidate.audioUrl} label={t("preview")} autoPlay={autoPlayId === opId} /></label>
         {editedPreview && <small>{t("previewChanged")}</small>}
-        <div className="seed-actions"><button className="primary" disabled={busy || suggesting || editedPreview} onClick={save}>{t("save")}</button>
-          {!candidate.savedAt && <button disabled={busy} onClick={discard}>{t("discard")}</button>}</div>
+        <div className="seed-actions"><button className="primary" disabled={busy || suggesting || session.selected !== opId} onClick={save}>{t("save")}</button>
+          {!candidate.savedAt && session.samples.length === 1 && <button disabled={busy} onClick={discard}>{t("discard")}</button>}</div>
       </> : <>
         {(!op.data || workingStates.includes(op.data.status)) && !op.isError && <ProcessingSpinner variant="wave" className="seed-generation-wave" />}
         <p>{t(unavailable || missing ? "unavailableCandidate" : op.isError ? "statusError" : op.data?.status === "reconciliation_required" ? "review" :

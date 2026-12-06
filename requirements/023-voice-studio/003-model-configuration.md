@@ -146,8 +146,10 @@ operation using its saved usage without calling CreateVoice again.
   without provider evidence; this is an implementation dependency, not a new blanket
   confirmation dialog or a reason to disable existing TTS
 
-Implemented policy defaults: maxDesignLength 1000, maxCustomVoices 30 per actor,
-maxDesignCandidates 5, maxProjectVoices 180 (headroom below provider project limit).
+Implemented policy defaults: maxDesignLength 1000, maxCustomVoices 100 per actor,
+maxDesignCandidates 20, maxProjectVoices 180 (headroom below provider project limit).
+When admission rejects a new sample at capacity, retain the form and previous selection,
+show how to free a slot and skip generation-status polling for the rejected request.
 New fields are validated with the same catalog loader. EventGroups and eventToolbarTags
 reference the allowed tokens; user-created voices never enter public config.
 Credit policy speechGeneration.voiceDesign explicitly records model-rate inference based

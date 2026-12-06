@@ -294,7 +294,8 @@ export class DubBatchService {
           const rhythms=await this.projects.analyzeSourceRhythms(this.projects,actor,project,[cue],verify);
           candidate={...take,inputSnapshot:{...take.inputSnapshot,speechWindows:rhythms.get(cueId)}};
         }
-        const fit=await fitTakeOffset(project,cue,language,candidate,voice,actor,false,!take.inputSnapshot?.speechTailMs || !!take.inputSnapshot.boundaryTimingOnly);
+        // Manual selection fits this cue independently, allowing simultaneous dialogue.
+        const fit=await fitTakeOffset({...project,cues:[cue]},cue,language,candidate,voice,actor,false,!take.inputSnapshot?.speechTailMs || !!take.inputSnapshot.boundaryTimingOnly);
         if (fit.errorCode) throw dubError(fit.errorCode,422);
         offsetMs=fit.offsetMs;
       }

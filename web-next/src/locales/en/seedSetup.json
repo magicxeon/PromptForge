@@ -8,7 +8,11 @@
   "suggestionFailed": "The AI could not draft a description. Try again or write your own.",
   "filterGender": "Filter voices by gender",
   "allGenders": "All genders",
-  "noMatches": "No saved voices match this gender.",
+  "searchVoices": "Search name or description",
+  "allGenres": "All genres",
+  "clearFilters": "Clear filters",
+  "voiceFilters": "Filter voices",
+  "noMatches": "No voices match these filters.",
   "genres": {
     "none": "No genre",
     "romance": "Romantic drama",
@@ -57,7 +61,9 @@
   "price": "Maximum charge: {{credits}} Credits. Generating sends the voice inputs to Dola Seed Audio.",
   "generate": "Generate sample",
   "regenerate": "Generate a new sample",
-  "previewChanged": "Generate a new sample to hear and save your changes.",
+  "chooseSample": "Sample to save",
+  "sampleNumber": "Voice {{number}}",
+  "previewChanged": "Generate another sample to hear your edits. Save keeps the selected recording.",
   "listen": "Listen",
   "stopSample": "Stop",
   "closeSample": "Close player",
@@ -82,6 +88,7 @@
   "expired": "The estimate has expired. Request a new estimate.",
   "referenceFile": "Choose a supported audio file within the size limit.",
   "referenceDuration": "The recording exceeds the duration limit.",
+  "voiceLimit": "Your voice or preview limit has been reached. Save the preview you want to keep, discard an unused preview, or remove an unused saved voice if your library is full.",
   "failed": "Unable to complete this action. {{code}}",
   "unavailableCandidate": "This preview has expired or is no longer available."
 }

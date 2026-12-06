@@ -13,6 +13,7 @@ import {
   requestScenePreview,
   scenePreviewKey,
   type ScenePreview,
+  type SceneRange,
   newCue,
   parseSubtitles,
   timeLabel,
@@ -83,11 +84,14 @@ function Work({ initial }: { initial: Project }) {
   const [createdPreview, setCreatedPreview] = useState(() =>
     client.getQueryData<ScenePreview>(scenePreviewKey(identityScope, initial.id)));
   const [sceneOpen, setSceneOpen] = useState(!!createdPreview);
+  const [waveRange, setWaveRange] = useState<SceneRange>();
+  const [transcriptionRange, setTranscriptionRange] = useState<SceneRange>();
   const navigate = useNavigate();
   const inVoiceSetup = loc.pathname.endsWith("/setup/voices");
   const [casting, setCasting] = useState(inVoiceSetup);
   function closeScene() {
     setSceneOpen(false);
+    setTranscriptionRange(undefined);
     setCreatedPreview(undefined);
     client.removeQueries({ queryKey: scenePreviewKey(identityScope, initial.id), exact: true });
   }
@@ -1102,6 +1106,13 @@ function Work({ initial }: { initial: Project }) {
           <Redo2 size={15} />
         </button>
       </>}
+        range={waveRange}
+        selectRange={sceneAvailable && p.cues.length ? setWaveRange : undefined}
+        transcribeRange={range => {
+          video.current?.pause();
+          setTranscriptionRange(range);
+          setSceneOpen(true);
+        }}
         p={p}
         ms={time}
         playing={playing}
@@ -1123,6 +1134,7 @@ function Work({ initial }: { initial: Project }) {
       />
       {sceneOpen && sceneAvailable && (
         <SceneTranscription project={p} playheadMs={time} language={p.targetLanguages.includes(lang) ? lang : p.targetLanguages[0]}
+          selectedRange={transcriptionRange}
           locked={timingLocked || !!busy} initialPreview={createdPreview}
           repair={(cue, target, action) => {
             video.current?.pause();
@@ -1139,15 +1151,19 @@ function Work({ initial }: { initial: Project }) {
             if (p.languageStyle !== languageStyle || p.storyContext !== storyContext) edit({ languageStyle, storyContext });
             return model.save();
           }}
-          apply={({ cues, target, language: detectedLanguage, range }) => {
-            edit({
-              cues: range ? [...p.cues, ...cues].sort((a, b) => a.startMs - b.startMs) : cues,
+          apply={async ({ cues, target, language: detectedLanguage, range, revision }) => {
+            const saved = await model.save();
+            if (saved.revision !== revision) throw new Error("scene.stale");
+            const next = await projectsApi.save({ ...saved,
+              cues: range ? [...saved.cues, ...cues].sort((a, b) => a.startMs - b.startMs) : cues,
               ...(p.sourceLanguage === "auto" && (!range || !p.detectedLanguage) ? { detectedLanguage } : {}),
-            });
+            }, saved);
+            model.accept(next, saved);
+            setWaveRange(undefined);
             setLang(target);
             select(cues[0]);
             closeScene();
-            if (cues.some(row => row.speaker?.trim())) setCasting(true);
+            if (!range && cues.some(row => row.speaker?.trim())) setCasting(true);
           }}
           close={closeScene} />
       )}

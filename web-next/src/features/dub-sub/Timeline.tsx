@@ -18,7 +18,7 @@ import {
   ProcessingSpinner,
   useActor,
 } from "../../lib/canonical";
-import { projectsApi, type Project, type Cue, timeLabel } from "./projectApi";
+import { projectsApi, type Project, type Cue, type SceneRange, timeLabel } from "./projectApi";
 import i18n from "../../app/i18n";
 import en from "../../locales/en/dubTimeline.json";
 import th from "../../locales/th/dubTimeline.json";
@@ -30,6 +30,9 @@ i18n.addResourceBundle("en", "dubTimeline", en);
 i18n.addResourceBundle("th", "dubTimeline", th);
 
 type Props = {
+  range?: SceneRange;
+  selectRange?: (range: SceneRange | undefined) => void;
+  transcribeRange?: (range: SceneRange) => void;
   historyControls: ReactNode;
   p: Project;
   ms: number;
@@ -456,6 +459,7 @@ const CueClip = memo(function CueClip({
 });
 
 const TimelineLane = memo(function TimelineLane({
+  range, selectRange,
   lane,
   index,
   scale,
@@ -472,6 +476,8 @@ const TimelineLane = memo(function TimelineLane({
   waveBudget,
   muted,
 }: {
+  range?: SceneRange;
+  selectRange?: Props["selectRange"];
   lane: Lane;
   index: number;
   scale: number;
@@ -491,6 +497,10 @@ const TimelineLane = memo(function TimelineLane({
   const { t } = useTranslation("dubTimeline"),
     { t: dub } = useTranslation("dub"),
     canvas = useRef<HTMLCanvasElement>(null);
+  const anchor = useRef<{ x: number; ms: number } | null>(null);
+  const dragged = useRef(false);
+  const [draftRange, setDraftRange] = useState<SceneRange>();
+  const highlighted = draftRange ?? range;
   const start = Math.max(0, (viewLeft - OVERSCAN) / scale),
     end = (viewLeft + viewWidth + OVERSCAN) / scale;
   const visible = useMemo(
@@ -566,6 +576,26 @@ const TimelineLane = memo(function TimelineLane({
       </div>
       <canvas
         ref={canvas}
+        title={selectRange ? t("dragRange") : undefined}
+        onPointerDown={event => {
+          dragged.current = false;
+          if (!selectRange || globalLocked || !event.isPrimary || event.button !== 0) return;
+          anchor.current = { x: event.clientX, ms: Math.round(pointerTime(event.clientX, event.currentTarget)) };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          if (!anchor.current || !event.isPrimary || !selectRange) return;
+          if (!dragged.current && Math.abs(event.clientX - anchor.current.x) < 4) return;
+          dragged.current = true;
+          const ms = Math.round(pointerTime(event.clientX, event.currentTarget));
+          setDraftRange({ startMs: Math.min(anchor.current.ms, ms), endMs: Math.max(anchor.current.ms, ms) });
+        }}
+        onPointerUp={event => {
+          if (!anchor.current || !event.isPrimary || !dragged.current) return;
+          const ms = Math.round(pointerTime(event.clientX, event.currentTarget));
+          selectRange?.({ startMs: Math.min(anchor.current.ms, ms), endMs: Math.max(anchor.current.ms, ms) });
+        }}
+        onLostPointerCapture={() => { anchor.current = null; setDraftRange(undefined); }}
         className="dub-lane-overview"
         style={{ left: LABEL + viewLeft, width: viewWidth }}
         aria-label={
@@ -574,6 +604,7 @@ const TimelineLane = memo(function TimelineLane({
             : t("overview", { track: label })
         }
         onClick={(event) => {
+          if (dragged.current) return;
           const ms = pointerTime(event.clientX, event.currentTarget);
           const clip = visible.find(
             (item) => item.start <= ms && item.end >= ms,
@@ -592,6 +623,7 @@ const TimelineLane = memo(function TimelineLane({
             actions.add(time);
         }}
       />
+      {highlighted && <div className="dub-wave-range" style={{ left: LABEL + highlighted.startMs * scale, width: (highlighted.endMs - highlighted.startMs) * scale }} />}
       {clips.map((clip, clipIndex) => {
         const rawLeft = clip.start * scale,
           rawRight = clip.end * scale;
@@ -838,6 +870,8 @@ export function Timeline(props: Props) {
     ticks.push(time);
   const height = RULER + lanes.length * ROW,
     selectionLocked = locked || !!p.tracks[lang]?.locked;
+  const selection = props.selectRange ? props.range : undefined;
+  const overlaps = selection && p.cues.some(cue => cue.startMs < selection.endMs && cue.endMs > selection.startMs);
   return (
     <section
       className="dub-timeline dub-virtual-timeline"
@@ -863,6 +897,13 @@ export function Timeline(props: Props) {
           </select>
         </label>
       </header>
+      {selection && <div className="dub-wave-range-actions">
+        <strong>{timeLabel(selection.startMs)} – {timeLabel(selection.endMs)}</strong>
+        {overlaps && <span role="status">{t("rangeOverlap")}</span>}
+        <button type="button" disabled={locked || overlaps || selection.endMs <= selection.startMs}
+          onClick={() => props.transcribeRange?.(selection)}>{t("transcribeRange")}</button>
+        <button type="button" onClick={() => props.selectRange?.(undefined)}>{t("clearRange")}</button>
+      </div>}
       {peaks.isFetching && (
         <p role="status">
           <ProcessingSpinner className="small-spinner" />{" "}
@@ -933,6 +974,8 @@ export function Timeline(props: Props) {
               <TimelineLane
                 key={lane.id}
                 lane={lane}
+                range={lane.kind === "source" ? selection : undefined}
+                selectRange={lane.kind === "source" ? props.selectRange : undefined}
                 muted={lane.kind === "source" ? props.sourceMuted : !!props.mutedSpeakers?.has(lane.speaker || "")}
                 index={firstLane + index}
                 scale={scale}

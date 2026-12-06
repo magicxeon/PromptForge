@@ -1,3 +1,4 @@
+import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -42,6 +43,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
   const choices = useQuery({ queryKey: ["dub-speaker-choices", identityScope, language], queryFn: () => loadDubbingChoices(language) });
   const [rows, setRows] = useState(() => speakerRows(project));
   const [editing, setEditing] = useState("");
+  const [voiceFilters, setVoiceFilters] = useVoiceFilters();
   const [sample, setSample] = useState<{speaker:string;url:string} | null>(null);
   const [originalSpeaker, setOriginalSpeaker] = useState("");
   const [err, setErr] = useState("");
@@ -159,6 +161,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
       <audio preload="none" src={project.mediaUrl || undefined} ref={original} onPause={() => setOriginalSpeaker("")} onTimeUpdate={e => {
         if (e.currentTarget.currentTime >= until.current) e.currentTarget.pause();
       }} />
+      <VoiceFilters compact value={voiceFilters} change={setVoiceFilters} />
       {rows.map(row => {
         const assigned = choices.data?.characters.find(c => c.id === project.characterMappings[language]?.[row.speaker]);
         const id = row.voice ?? assigned?.voiceId ?? project.characterMappings[language]?.[row.speaker] ?? "";
@@ -169,7 +172,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
           <label>{t("casting.voice")}<select aria-label={t("casting.voice")} id={"dub-preset-" + row.speaker} value={id} onChange={e => {setSample(null);change(row.speaker, { voice: e.target.value });}}>
             <option value="">{t("casting.unassigned")}</option>
             {id && !voice && <option value={id} disabled>{assigned?.name || t("casting.unavailable")}</option>}
-            {choices.data?.voices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+            {choices.data?.voices.filter(v => v.id === id || matchesVoice(v, voiceFilters)).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
           <div className="dub-cast-actions">
             <button disabled={!project.mediaUrl} onClick={() => listen(row)}>{t(originalSpeaker === row.speaker ? "casting.stop" : "casting.original")}</button>
             <button disabled={!voice?.audioUrl} onClick={() => {

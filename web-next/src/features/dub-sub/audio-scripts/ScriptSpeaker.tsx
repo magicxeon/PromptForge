@@ -1,3 +1,4 @@
+import { VoiceFilters, matchesVoice, useVoiceFilters } from "../VoiceFilters";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { Play, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -45,6 +46,7 @@ export function ScriptSpeaker({ voices, characters, language, color, playback, o
   const { t } = useTranslation("audioScripts");
   const [name, setName] = useState("");
   const [voiceId, setVoiceId] = useState("");
+  const [voiceFilters, setVoiceFilters] = useVoiceFilters();
   const [setup, setSetup] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -83,9 +85,10 @@ export function ScriptSpeaker({ voices, characters, language, color, playback, o
     <form className="as-dialog" onSubmit={e => { e.preventDefault(); void save(); }}>
       <h2>{t("newSpeaker")}</h2>
       <label>{t("speakerName")}<input required autoFocus value={name} onChange={e => setName(e.target.value)} /></label>
+      <VoiceFilters compact value={voiceFilters} change={setVoiceFilters} />
       <label>{t("voice")}<select value={voiceId} onChange={e => setVoiceId(e.target.value)}>
         <option value="">{t("voicePick")}</option>
-        {voices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        {voices.filter(v => v.id === voiceId || matchesVoice(v, voiceFilters)).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
       </select></label>
       {selected && <VoiceSample key={selected.id} voice={selected} playback={playback} />}
       {!voices.length && <p>{t("noVoices")}</p>}

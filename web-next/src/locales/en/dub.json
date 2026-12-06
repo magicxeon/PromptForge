@@ -104,6 +104,7 @@
   "chooseVoice": "Choose dubbing voice",
   "errors": {
     "dub_scene_export_unconfirmed": "The server did not confirm BandIt v2 scene audio. Restart the API and export again.",
+    "dub_scene_gpu_memory": "There is not enough GPU memory to separate the scene audio. Close other GPU workloads and retry the export.",
     "dub_scene_separation_failed": "Could not separate the scene audio. Check the BandIt v2 installation or turn off scene audio to export only the dub.",
     "dub_take_overlap":"Moving this take would overlap another line.",
     "dub_take_shared_offset":"Moving this take would also move a take in another language.",
@@ -302,6 +303,7 @@
     "gapSendInfo": "Google receives audio from the selected range and the story context. Google API charges apply. Review the new lines before adding them to the timeline.",
     "gapReview": "New lines will be added within {{range}}. Existing subtitles, speaker assignments and dubbing takes are kept.",
     "addGap": "Add these lines to the timeline",
+    "saveFailed": "Could not save these lines to the timeline. Your translation is still here.",
     "sendInfo": "Google receives audio from speech segments, language, era, story context and available character names for transcription and translation. Google API charges apply. Review the subtitles and speakers before applying them.",
     "send": "Send audio to Gemini",
     "working": "Listening to the scene and translating dialogue…",

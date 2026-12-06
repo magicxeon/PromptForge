@@ -407,6 +407,20 @@ try {
   assert.equal(sends, 1);
   const projectEndpoint = origin + "/api" + new URL(page.url()).pathname;
   const beforeGap = await (await page.request.get(projectEndpoint)).json();
+  const waveform = page.locator(".lane-source .dub-lane-overview");
+  await waveform.scrollIntoViewIfNeeded();
+  const waveBox = await waveform.boundingBox();
+  const waveformY = waveBox.y + waveBox.height / 2;
+  await page.mouse.move(waveBox.x + waveBox.width * 0.95, waveformY);
+  await page.mouse.down();
+  await page.mouse.move(waveBox.x + waveBox.width * 0.85, waveformY, {steps:5});
+  await page.mouse.up();
+  await page.getByRole("button", {name:"Transcribe selection with Gemini"}).click();
+  await sceneDialog.getByRole("button", {name:"Send audio to Gemini"}).waitFor();
+  assert.equal(await sceneDialog.getByLabel("Time range without subtitles").count(), 0);
+  await sceneDialog.getByRole("button", {name:"Cancel"}).click();
+  await page.locator(".dub-wave-range-actions button").last().click();
+  assert.equal(await page.locator(".dub-wave-range").count(), 0);
   await sceneButton.click();
   await sceneDialog.getByLabel("Audio to transcribe").selectOption("gap");
   const gapSelect = sceneDialog.getByLabel("Time range without subtitles");
@@ -418,7 +432,7 @@ try {
     assert.ok(await sceneDialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   }
   const gap = {startMs:from, endMs:beforeGap.durationMs};
-  const gapCue = {id:"gap_line", ...gap, text:"再见", translations:{th:"ลาก่อน"}};
+  const gapCue = {id:"gap_line", ...gap, speaker:"Guest", text:"再见", translations:{th:"ลาก่อน"}};
   let gapCalls = 0;
   await page.route("**/api/dub-sub/projects/*/transcribe", async route => {
     assert.equal(route.request().postDataJSON().method, "gemini-scene-gap");
@@ -433,7 +447,15 @@ try {
   await sceneDialog.getByRole("alert").waitFor();
   assert.equal(await sceneDialog.getByRole("button", {name:"Add these lines to the timeline"}).count(), 0);
   await sendGap.click();
+  await page.route(projectEndpoint, async route => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await route.fulfill({status:503,json:{code:"dub_storage_unavailable"}});
+  }, {times:1});
   await sceneDialog.getByRole("button", {name:"Add these lines to the timeline"}).click();
+  await sceneDialog.getByText("Could not save these lines to the timeline.", {exact:false}).waitFor();
+  await sceneDialog.getByRole("button", {name:"Add these lines to the timeline"}).click();
+  await page.locator('[data-cue-id="gap_line"] button[aria-label*="ลาก่อน"]').waitFor({state:"visible"});
+  assert.equal(await page.getByRole("dialog").count(), 0);
   await page.waitForFunction(() => document.querySelector('.dub-line.selected textarea[aria-label="Thai"]')?.value === "ลาก่อน");
   await page.getByText("Saved", {exact:true}).waitFor();
   const afterGap = await (await page.request.get(projectEndpoint)).json();

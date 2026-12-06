@@ -1,3 +1,4 @@
+import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -128,6 +129,7 @@ function VoiceInspector({
   const choices = useQuery({ queryKey: choicesKey, queryFn: () => loadDubbingChoices(language) });
   const [chosenVoice, setVoice] = useState(initialSelection?.replace(/^custom\//, "") || "");
   const [localBinding, setLocalBinding] = useState(binding);
+  const [voiceFilters, setVoiceFilters] = useVoiceFilters();
   const [timing, setTiming] = useState<"source" | "within" | "full">("source");
   const [fullSeconds, setFullSeconds] = useState("0");
   const customMs = Math.round(Number(fullSeconds) * 1000);
@@ -346,6 +348,7 @@ function VoiceInspector({
     <section className="dub-voice">
       {confirmation.modal}
       <fieldset disabled={busy || active}>
+        <VoiceFilters compact value={voiceFilters} change={setVoiceFilters} />
         <label>
           {t("character")}
           <select
@@ -358,7 +361,7 @@ function VoiceInspector({
           >
             <option value="" disabled>{t(!chosenVoice && boundCharacterId && !mapped ? "selectionUnavailable" : "chooseVoice")}</option>
             {selection && !selectedVoice && <option value={selection} disabled>{t("selectionUnavailable")}</option>}
-            {voices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {voices.filter(v => v.id === selection || matchesVoice(v, voiceFilters)).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </label>
         <details className="dub-performance-settings">

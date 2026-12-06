@@ -29,20 +29,21 @@ type Props = {
   language: string;
   locked: boolean;
   initialPreview?: ScenePreview;
+  selectedRange?: SceneRange;
   prepare: (era: string, story: string) => Promise<Project>;
-  apply: (preview: ScenePreview) => void;
+  apply: (preview: ScenePreview) => Promise<void>;
   repair: (cue: Cue, target: string, action: "edit" | "translate") => void;
   close: () => void;
 };
 
-export function SceneTranscription({ project, playheadMs, language, locked, initialPreview, prepare, apply, repair, close }: Props) {
+export function SceneTranscription({ project, playheadMs, language, locked, initialPreview, selectedRange, prepare, apply, repair, close }: Props) {
   const { t } = useTranslation("dub");
   const [target, setTarget] = useState(initialPreview?.target ?? language);
   const gaps = useMemo(() => subtitleGaps(project.cues, project.durationMs ?? 0), [project.cues, project.durationMs]);
-  const [scope, setScope] = useState<"auto" | "whole" | "gap">(project.cues.length ? "auto" : "whole");
+  const [scope, setScope] = useState<"auto" | "whole" | "gap">(selectedRange ? "gap" : project.cues.length ? "auto" : "whole");
   const [gapStart, setGapStart] = useState(() =>
     (gaps.find(gap => gap.startMs <= playheadMs && playheadMs < gap.endMs) ?? gaps[0])?.startMs);
-  const range = scope === "gap" ? gaps.find(gap => gap.startMs === gapStart) : undefined;
+  const range = scope === "gap" ? selectedRange ?? gaps.find(gap => gap.startMs === gapStart) : undefined;
   const [era, setEra] = useState(project.languageStyle);
   const [story, setStory] = useState(project.storyContext);
   const [busy, setBusy] = useState(false);
@@ -90,6 +91,21 @@ export function SceneTranscription({ project, playheadMs, language, locked, init
   }
 
   const reviewedRange = result?.range;
+  const [applyError, setApplyError] = useState("");
+  async function confirmResult() {
+    if (!result || running.current || stale) return;
+    running.current = true;
+    setBusy(true);
+    setApplyError("");
+    try {
+      await apply(result);
+    } catch (cause) {
+      setApplyError(cause instanceof Error && cause.message === "scene.stale" ? "scene.stale" : "scene.saveFailed");
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
   const stale = !!result && (locked || result.revision !== project.revision ||
     (reviewedRange && !gaps.some(gap => gap.startMs <= reviewedRange.startMs && reviewedRange.endMs <= gap.endMs)));
   return <Dialog label={t("scene.title")} onClose={() => { if (!running.current) close(); }}>
@@ -104,7 +120,7 @@ export function SceneTranscription({ project, playheadMs, language, locked, init
             <div lang={result.language}>{cue.text}</div>
             <div lang={target}>{cue.translations[target]}</div>
             <label>{t("speaker")}
-              <input value={cue.speaker ?? ""} placeholder={t("scene.unidentified")} maxLength={120} disabled={stale}
+              <input value={cue.speaker ?? ""} placeholder={t("scene.unidentified")} maxLength={120} disabled={busy || stale}
                 onChange={event => {
                   const speaker = event.target.value;
                   setResult({ ...result, cues: result.cues.map(row => row.id === cue.id ? { ...row, speaker } : row) });
@@ -116,7 +132,8 @@ export function SceneTranscription({ project, playheadMs, language, locked, init
           : project.cues.length > 0 && <p>{t("scene.replace")}</p>}
         {stale && <StatusNotice tone="warning" title={t("scene.warningHeading")}>{t("scene.stale")}</StatusNotice>}
       </> : <>
-        {project.cues.length > 0 && <label>{t("scene.scope")}
+        {selectedRange && <strong>{t("scene.scope")} · {rangeLabel(selectedRange)}</strong>}
+        {!selectedRange && project.cues.length > 0 && <label>{t("scene.scope")}
           <select value={scope} disabled={fieldsDisabled} onChange={e => {
             setScope(e.target.value as typeof scope);
             setError(undefined);
@@ -126,7 +143,7 @@ export function SceneTranscription({ project, playheadMs, language, locked, init
             <option value="whole">{t("scene.whole")}</option>
           </select>
         </label>}
-        {scope === "gap" && (gaps.length > 0 ? <label>{t("scene.selectGap")}
+        {!selectedRange && scope === "gap" && (gaps.length > 0 ? <label>{t("scene.selectGap")}
           <select value={gapStart ?? ""} disabled={fieldsDisabled} onChange={e => {
             setGapStart(Number(e.target.value));
             setError(undefined);
@@ -161,10 +178,11 @@ export function SceneTranscription({ project, playheadMs, language, locked, init
         {error.limit ? t("scene.revisionLimit", { limit: error.limit }) : t("scene.errors." + error.code, { defaultValue: t("scene.failed") })}
         {error.retryable && <p>{t(staleRetry ? "scene.stale" : "scene.retryInfo")}</p>}
       </StatusNotice>}
-      {busy && <SceneProgress projectId={project.id} requestId={requestId} />}
+      {applyError && <StatusNotice tone="error" title={t("scene.errorHeading")}>{t(applyError)}</StatusNotice>}
+      {busy && !result && <SceneProgress projectId={project.id} requestId={requestId} />}
       <footer>
         <button disabled={busy} onClick={close}>{t("cancel")}</button>
-        {result ? <button disabled={stale || !result.cues.length} onClick={() => apply(result)}>{t(reviewedRange ? "scene.addGap" : "scene.apply")}</button>
+        {result ? <button disabled={busy || stale || !result.cues.length} onClick={() => void confirmResult()}>{busy ? t("saving") : t(reviewedRange ? "scene.addGap" : "scene.apply")}</button>
           : scope !== "auto" && <button disabled={busy || blocked || !target} onClick={() => void send()}>{t(error?.retryable ? "scene.retry" : "scene.send")}</button>}
       </footer>
     </div>

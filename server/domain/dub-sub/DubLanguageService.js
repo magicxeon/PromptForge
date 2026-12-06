@@ -8,7 +8,7 @@ import { dubError } from "../../repositories/dub-sub/DubProjectRepository.js";
 import { mediaCommand, videoInput } from "./DubMediaService.js";
 import { sceneTranscriptionPolicy, SceneTranscriptionService } from "../generation/SceneTranscriptionService.js";
 import { languages, normalizeCues, normalizeDelivery } from "./projectFields.js";
-import { chunkWav, mergeSceneParts, planSceneChunks, sceneSpeechIntervals } from "./sceneSpeechChunks.js";
+import { bytesPerMs, chunkWav, mergeSceneParts, planSceneChunks, sceneSpeechIntervals } from "./sceneSpeechChunks.js";
 
 const run = promisify(execFile);
 function suggestedDelivery(value) {
@@ -68,9 +68,9 @@ export class DubLanguageService {
     const { stdout: pcm } = await mediaCommand([
       ...videoInput(source), "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", String(durationMs / 1000),
       "-ac", "1", "-af", filters.join(","), "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
-    ], { encoding: "buffer", timeout: policy.timeoutMs, maxBuffer: policy.maxAudioBytes });
+    ], { encoding: "buffer", timeout: policy.timeoutMs, maxBuffer: policy.maxDurationMs * bytesPerMs });
     if (!pcm.length && hooks.range) throw dubError("dub_no_speech", 422);
-    if (!pcm.length || pcm.length + 44 >= policy.maxAudioBytes) throw dubError("dub_scene_audio_limit", 413);
+    if (!pcm.length) throw dubError("dub_scene_audio_limit", 413);
     const chunks = durationMs <= policy.chunking.maxMs
       ? [{startMs:0, endMs:durationMs}]
       : planSceneChunks(await sceneSpeechIntervals(pcm), durationMs, policy.chunking);
@@ -91,9 +91,11 @@ export class DubLanguageService {
           continue;
         }
         try {
+          const wav = chunkWav(pcm, startMs, endMs);
+          if (wav.length > policy.maxAudioBytes) throw dubError("dub_scene_audio_limit", 413);
           const actor = await beforeDispatch(index);
           if (failure) return;
-          const data = await this.sceneGeneration.transcribe(actor, chunkWav(pcm, startMs, endMs), {
+          const data = await this.sceneGeneration.transcribe(actor, wav, {
             sourceLanguage: project.sourceLanguage, targetLanguage, durationMs: endMs - startMs,
             storyContext: project.storyContext || "", languageStyle: project.languageStyle || "",
             ...(knownSpeakers.length > 0 && {knownSpeakers}),

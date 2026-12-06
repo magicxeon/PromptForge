@@ -277,7 +277,7 @@ test("manual take acceptance checks the bound voice row and expires after changi
   const f=await fixture(t);
   const p=await f.repo.mutate(f.actor,f.project.id,f.project.revision,p=>{
     p.durationMs=6000;
-    p.cues[0].takes={};
+    p.cues[0].takes={th:{id:"neighbor",durationMs:2500}};
     p.cues[1].voiceBindings.th={documentId:"doc",rowId:"row"};
   });
   const speech=[{startMs:100,endMs:650},{startMs:1100,endMs:1800}];
@@ -292,6 +292,8 @@ test("manual take acceptance checks the bound voice row and expires after changi
   const resolve=id=>f.service.voiceStudio.getDubTake(f.actor,id);
   const unchanged=await normalizeCues(saved.cues,saved,resolve);
   assert.equal(unchanged[1].takes.th.internalPausesAccepted,true);
+  assert.deepEqual(saved.cues[0].takes,p.cues[0].takes);
+  assert.ok(saved.cues[1].startMs+saved.cues[1].offsetMs<2500);
   const edited=await normalizeCues(saved.cues.map(c=>c.id==="cue1"?{...c,startMs:c.startMs+50}:c),saved,resolve);
   assert.equal(edited[1].takes.th,undefined);
   assert.equal(edited[1].selectedTakeId,null);

@@ -297,7 +297,7 @@ test("scene HTTP admission rejects missing consent, malformed intents, foreign a
   await assert.rejects(f.run({}, async () => ++checks === 1 ? actor : null), { code: "auth_session_expired" });
   const locked = await f.repo.mutate(actor, f.project.id, f.body.revision, p => { p.tracks.zh.locked = true; });
   await assert.rejects(f.run({ revision: locked.revision }), { code: "dub_track_locked" });
-  const long = await f.repo.mutate(actor, f.project.id, locked.revision, p => { p.tracks.zh.locked = false; p.durationMs = 300001; });
+  const long = await f.repo.mutate(actor, f.project.id, locked.revision, p => { p.tracks.zh.locked = false; p.durationMs = 420001; });
   await assert.rejects(f.run({ revision: long.revision }), { code: "dub_scene_audio_limit" });
   const silent = await f.repo.mutate(actor, f.project.id, long.revision, p => { p.media.hasAudio = false; });
   await assert.rejects(f.run({ revision: silent.revision }), { code: "dub_audio_missing" });

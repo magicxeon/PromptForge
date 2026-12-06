@@ -1,4 +1,5 @@
 import { voiceError } from '../../repositories/voice-studio/VoiceStudioRepository.js';
+import genres from '../../config/voice-studio/dubbing-genres.json' with {type:'json'};
 
 // Internal Voice Studio use cases. Provider lifecycle stays behind Generation.
 export class CustomVoiceService {
@@ -42,7 +43,9 @@ export class CustomVoiceService {
     records = records.filter(record => !discarded.has(record.id));
     const search = String(query.search || '').toLowerCase().slice(0, 200);
     records = records.filter(r => (query.archived === 'true' || !r.archivedAt)
-      && (!query.voiceGender || r.voiceGender === query.voiceGender)
+      && (!query.voiceGender || (r.voiceGender || 'unspecified') === query.voiceGender)
+      && (!query.genre || (r.genre || Object.entries(genres).find(([,phrase]) =>
+        (r.designPrompt || '').trimEnd().toLowerCase().endsWith(phrase.toLowerCase()))?.[0] || 'none') === query.genre)
       && (!query.modelId || r.modelId === query.modelId)
       && (!query.saved || (query.saved === 'true' ? !!r.savedAt : !r.savedAt))
       && (!search || `${r.name} ${r.displayDescription}`.toLowerCase().includes(search)));

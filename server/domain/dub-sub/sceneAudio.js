@@ -27,7 +27,9 @@ export async function sceneAudioFile(source, dir) {
       ? "D:/applications/momelo-post-processing/venv-py313/Scripts/python.exe" : "python3");
     try {
       await run(python, [worker, BANDIT_RUNTIME_DIR, input, output], { windowsHide: true, timeout: 3600000 });
-    } catch {
+    } catch (error) {
+      if (/torch\.OutOfMemoryError: CUDA out of memory/i.test(error.stderr ?? ""))
+        throw dubError("dub_scene_gpu_memory", 503);
       throw dubError("dub_scene_separation_failed", 503);
     }
     await fs.rename(output, cached);

@@ -17,10 +17,10 @@ export function useDubDraft(initial: Project) {
     setDraft(p);
   }, []);
   const accept = useCallback(
-    (p: Project) => {
+    (p: Project, undoFrom?: Project) => {
       saved.current = p;
       publish(p);
-      history.current = [];
+      history.current = undoFrom ? [...history.current.slice(-39), undoFrom] : [];
       future.current = [];
       setError("");
     },

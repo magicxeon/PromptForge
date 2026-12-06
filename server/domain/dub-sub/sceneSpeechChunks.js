@@ -1,6 +1,6 @@
 import { detectSpeechIntervals } from "../assets/speechIntervals.js";
 
-const bytesPerMs = 32; // 16 kHz mono PCM16
+export const bytesPerMs = 32; // 16 kHz mono PCM16
 
 // Raise quiet passages for the detector alone. The provider receives the original samples.
 export async function sceneSpeechIntervals(pcm) {

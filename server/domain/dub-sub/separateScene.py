@@ -7,6 +7,7 @@ import soundfile as sf
 
 
 def separate(runtime, input_file, output_file):
+    import torch
     sys.path.insert(0, str(runtime))
     from bandit_infer import BanditSession
 
@@ -21,13 +22,26 @@ def separate(runtime, input_file, output_file):
         # Retain context on either side of chunk boundaries for long films.
         block = 48000 * 48
         context = 48000 * 8
+        channelwise = False
         for start in range(0, len(source), block):
             end = min(start + block, len(source))
             left = max(start - context, 0)
             source.seek(left)
             samples = source.read(min(end + context, len(source)) - left, dtype="float32")
-            stems = model.infer(samples.T, sample_rate=source.samplerate)
-            scene = (stems["music"] + stems["effects"]).T[start-left:end-left]
+            def bed(channels):
+                stems = model.infer(channels, sample_rate=source.samplerate)
+                return (stems["music"] + stems["effects"])[:, start-left:end-left]
+
+            if not channelwise:
+                try:
+                    scene = bed(samples.T).T
+                except torch.OutOfMemoryError:
+                    channelwise = True
+            if channelwise:
+                # v2 infers each channel independently. Retry the same samples
+                # outside the exception scope so failed CUDA tensors are released.
+                torch.cuda.empty_cache()
+                scene = np.column_stack([bed(channel)[0] for channel in samples.T])
             if len(scene) != end - start or not np.isfinite(scene).all():
                 raise ValueError("invalid scene audio")
             dest.write(scene)

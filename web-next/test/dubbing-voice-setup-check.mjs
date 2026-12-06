@@ -20,8 +20,16 @@ try {
     page.setDefaultTimeout(8000);
     const errors = [], quotes = [], generations = [], saved = [], deletions = [];
     let candidate;
+    const candidates = new Map();
+    let rejectNextDesign = false;
+    let rejectSave = width === 390;
     page.on("pageerror", err => errors.push(err.message));
     await page.addInitScript(() => localStorage.setItem("mpf.next.language", "en"));
+    await page.addInitScript(() => {
+      document.addEventListener("playing", event => {
+        if (event.target instanceof HTMLAudioElement) event.target.dataset.played = "true";
+      }, true);
+    });
     await page.route("**/outputs/voice-studio/*", r => r.fulfill({ body: wav, contentType: "audio/wav" }));
     await page.route("**/api/**", route => {
       const path = new URL(route.request().url()).pathname;
@@ -53,17 +61,28 @@ try {
       }
       if (path.endsWith("/custom-voices") && method === "POST") {
         const input = route.request().postDataJSON();
+        if (rejectNextDesign) {
+          rejectNextDesign = false;
+          return route.fulfill({status:409,json:{error:{code:"voice_custom_limit",message:"voice_custom_limit"}}});
+        }
         generations.push(input);
         candidate = { id: input.quoteId, revision: 1, operationId: input.quoteId, name: input.name,
           displayDescription: input.description, designPrompt: input.description, modelId, providerId: "byteplus",
           language: input.language, sourceType: input.sourceType, sampleText: input.sampleText, previewAssetId: "asset", audioUrl: "/outputs/voice-studio/example.wav",
           durationMs: 1000, archivedAt: null, savedAt: null, expiresAt: null, lifecycleState: "ready", createdAt: new Date().toISOString() };
+        candidates.set(candidate.id, candidate);
         return json({ id: input.quoteId, status: "queued" });
       }
-      if (path.includes("/generations/")) return json(candidate.name==="Retry voice"
+      if (path.includes("/generations/")) {
+        candidate = candidates.get(path.split("/").at(-1));
+        return json(candidate.name==="Retry voice"
         ? { id: candidate.id, status: "failed", errorCode: "speech_invalid_wav" }
-        : { id: candidate.id, status: "succeeded", customVoice: candidate });
-      if (path.endsWith("/save")) { candidate.savedAt = new Date().toISOString(); saved.push(candidate); return json(candidate); }
+        : { id: candidate.id, status: "succeeded", customVoice: candidate }); }
+      if (path.endsWith("/save")) {
+        if(rejectSave) { rejectSave=false; return route.fulfill({status:503,json:{error:"fixture"}}); }
+        candidate=candidates.get(path.split("/").at(-2));
+        candidate.savedAt = new Date().toISOString(); saved.push(candidate); return json(candidate);
+      }
       if (path.endsWith("/custom-voices")) return json({ items: saved });
       return json({ items: [] });
     });
@@ -94,17 +113,29 @@ try {
         await page.getByRole("button", { name: "Generate sample" }).waitFor();
         await page.getByLabel("Voice name", { exact: true }).press("Enter");
       } else assert.equal(await page.getByRole("button", {name:"Get preview estimate"}).count(), 0);
-      assert.equal(generations.length, saved.length + (width===390 && source==="reference" ? 1 : 0));
+      assert.equal(generations.length, saved.length + (width===390 && source==="reference" ? 2 : 0));
       await page.getByRole("button", { name: "Generate sample" }).click();
       await page.getByRole("button", { name: "Save dubbing voice" }).waitFor();
+      await page.locator('audio[aria-label="Generated sample"][data-played="true"]').waitFor();
       if(width===390 && source==="description") {
         await page.getByLabel("Line to speak in the sample").fill("Try this instead.");
-        assert.ok(await page.getByRole("button",{name:"Save dubbing voice"}).isDisabled());
+        const picker = page.getByLabel("Sample to save");
+        rejectNextDesign = true;
         await page.getByRole("button",{name:"Generate a new sample"}).click();
-        await page.getByRole("button",{name:"Save dubbing voice"}).waitFor();
+        await page.getByText(/Your voice or preview limit has been reached/).waitFor();
+        assert.equal(await page.getByLabel("Line to speak in the sample").inputValue(),"Try this instead.");
+        for (const count of [2,3]) {
+          await page.getByRole("button",{name:"Generate a new sample"}).click();
+          await picker.locator("option").nth(count-1).waitFor({state:"attached"});
+          assert.equal(await picker.locator("option:checked").textContent(), "Voice " + count);
+          await page.locator('audio[aria-label="Generated sample"][data-played="true"]').waitFor();
+        }
+        await picker.selectOption({label:"Voice 1"});
+        await page.getByRole("button",{name:"Save dubbing voice"}).click();
+        await page.getByRole("alert").waitFor();
         assert.equal(generations.at(-1).sampleText,"Try this instead.");
         assert.equal(generations.at(-1).name,name);
-        assert.deepEqual(deletions,[{onlyIfUnsaved:true}]);
+        assert.deepEqual(deletions,[]);
       }
       if (source === "description") await page.reload();
       await page.locator('audio[aria-label="Generated sample"]').evaluate(el => el.play());
@@ -114,7 +145,8 @@ try {
       await row.getByRole("button", { name: "Listen" }).click();
       await row.getByRole("button", {name:"Stop",exact:true}).click();
       await row.getByRole("button", {name:"Listen",exact:true}).waitFor();
-      assert.equal(generations.length, saved.length + (width===390 ? 1 : 0));
+      assert.equal(generations.length, saved.length + (width===390 ? 2 : 0));
+      if(source==="description") assert.equal(saved.at(-1).id,generations[0].quoteId);
       const sent = generations.at(-1);
       assert.equal(sent.sourceType, source);
       if(source==="description") {
@@ -137,7 +169,7 @@ try {
     const deleteButton = referenceRow.getByRole("button", {name:/Delete/});
     await deleteButton.click();
     await page.getByRole("dialog").getByRole("button", {name:"Cancel", exact:true}).click();
-    const discardedPreviews=width===390 ? 1 : 0;
+    const discardedPreviews=width===390 ? 2 : 0;
     assert.equal(deletions.length, discardedPreviews);
     await deleteButton.click();
     await page.getByRole("dialog").getByRole("button", {name:"Delete permanently", exact:true}).click();
