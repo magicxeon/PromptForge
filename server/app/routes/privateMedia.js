@@ -48,16 +48,12 @@ export async function sendPrivate(req, res, file) {
         .set("Content-Range", "bytes " + start + "-" + end + "/" + size)
         .status(206);
     }
+    if (file.filename) res.attachment(file.filename);
     res.set({
       "Content-Type": file.type,
       "Accept-Ranges": "bytes",
       "Content-Length": String(end - start + 1),
     });
-    if (file.filename)
-      res.set(
-        "Content-Disposition",
-        'attachment; filename="' + file.filename + '"',
-      );
     if (req.method === "HEAD" || !size) return res.end();
     await pipeline(
       handle.createReadStream({ start, end, autoClose: false }),

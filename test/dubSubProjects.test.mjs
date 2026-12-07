@@ -26,6 +26,17 @@ async function compareFrame(t,root,video,png) {
   t.diagnostic('same-time preview vs encoded video SSIM '+score);
 }
 
+test('scene-only WAV exports the cached stem intact without cues or takes', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'dub-scene-only-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const stem = path.join(dir,'scene-bandit-v2.wav');
+  const output = path.join(dir,'export.wav');
+  await promisify(execFile)('ffmpeg',['-v','error','-f','lavfi','-i','sine=duration=0.2',stem]);
+  await renderExport({project:{media:{hasAudio:true},cues:[]},format:'wav',sceneOnly:true,
+    source:path.join(dir,'media'),dir,output,openTake:()=>assert.fail('unexpected take lookup')});
+  assert.deepEqual(await fs.readFile(output),await fs.readFile(stem));
+});
+
 test('WAV export keeps both audible takes where two mixer groups overlap', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'dub-overlap-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
@@ -175,6 +186,7 @@ test('private local video, peaks, revision, subtitle export and byte ranges', as
   const record = await service.perform(actor,project.id,'exports',input);
   assert.equal((await service.perform(actor,project.id,'exports',input)).id,record.id);
   const output = await service.file(actor,project.id,'export',record.id);
+  assert.equal(output.filename,project.name + '-ซับ-th.srt');
   assert.match(await fs.readFile(output.path,'utf8'),/00:00:00,050 --> 00:00:00,900\nสวัสดี/);
   await assert.rejects(service.file(other,project.id,'export',record.id),{code:'dub_project_missing'});
   const mp4 = await service.perform(actor,project.id,'exports',{...input,format:'mp4'});
@@ -201,6 +213,9 @@ test('private local video, peaks, revision, subtitle export and byte ranges', as
   const server = await new Promise(resolve => { const s = app.listen(0,'127.0.0.1',()=>resolve(s)); });
   t.after(() => {server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
   const url = 'http://127.0.0.1:'+server.address().port+uploaded.mediaUrl;
+  const downloaded = await fetch(new URL(record.url,url),{method:'HEAD'});
+  assert.equal(downloaded.status,200);
+  assert.ok(decodeURIComponent(downloaded.headers.get('content-disposition')).includes(output.filename));
   const response = await fetch(url,{headers:{Range:'bytes=0-15'}});
   assert.equal(response.status,206); assert.equal((await response.arrayBuffer()).byteLength,16);
   assert.equal((await fetch(url,{headers:{Range:'bytes=99999999999-'}})).status,416);

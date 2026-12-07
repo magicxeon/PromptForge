@@ -106,6 +106,46 @@ test('Seed multilingual script keeps dialogue separate from direction and sends 
     assert.throws(()=>compileSpeechRequest({...input,audioConfig},catalog,reference),{code:'speech_invalid_audio_config'});
   }
 });
+test('two distinct dub rows can be admitted while duplicate rows and overflow leave existing takes intact', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dub-take-admission-'));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  const repository = new SpeechOperationRepository({filename:path.join(root, 'operations.json')});
+  const model = loadSpeechCatalog().models.find(m => m.adapterKey === 'seed-speech');
+  await repository.mutate(records => records.push({id:'ref',ownerUserId:actorContext.userId,operation:'voice_design',
+    status:'succeeded',model,snapshot:{language:'th'},outputAssetId:'ref-asset'}));
+  const admitted = [];
+  const service = new SpeechGenerationService({repository, available(){}, assets:{},
+    queue:{enqueueOperation(job){admitted.push(job.id);}},
+    credits:{quoteSpeech:async()=>({totalCredits:1,expiresAt:new Date(Date.now()+60000).toISOString()}),
+      reserveSpeech:async()=>({reservation:{reservationId:'fixture'}})}});
+  async function command(rowId, requestId) {
+    const input = {actorContext,snapshot:{...snapshot,text:'สวัสดี',rowId,modelId:model.id,
+      voiceId:'ref',voiceKind:'custom',customVoiceOperationId:'ref'}};
+    return {...input,quoteId:(await service.quote(input)).id,requestId};
+  }
+  const a = await command('first','request-one');
+  const oldFailure = { id:'old-failure', ownerUserId:actorContext.userId, operation:'speech', model,
+    snapshot:a.snapshot, billingMode:'unmetered', status:'reconciliation_required', errorCode:'speech_provider_http_500' };
+  await repository.mutate(records => records.push(oldFailure));
+  await service.generate(a);
+  const recovered = await service.read({actorContext,id:oldFailure.id});
+  assert.equal(recovered.status,'failed');
+  assert.equal(recovered.errorCode,'speech_provider_http_500');
+  await repository.update(oldFailure.id,actorContext.userId,{status:'reconciliation_required',reservationId:'reserved'});
+  assert.equal((await service.read({actorContext,id:oldFailure.id})).status,'reconciliation_required');
+  await repository.update(oldFailure.id,actorContext.userId,{status:'failed'});
+  await assert.rejects(service.generate(await command('first','request-duplicate')), {code:'speech_actor_busy'});
+  const b = await command('second','request-two');
+  await service.generate(b);
+  await service.generate(a);
+  const c = await command('third','request-three');
+  await assert.rejects(service.generate(c), {code:'speech_actor_busy'});
+  assert.deepEqual(admitted,[a.quoteId,b.quoteId]);
+  assert.equal((await repository.get(a.quoteId,actorContext.userId)).status,'queued');
+  await repository.update(a.quoteId,actorContext.userId,{status:'succeeded'});
+  await service.generate(c);
+  assert.deepEqual(admitted,[a.quoteId,b.quoteId,c.quoteId]);
+});
 test('script quote previews reuse live receipts and trim only expired unclaimed previews; accepted speech translates direction once',async t=>{
   const root=await mkdtemp(path.join(os.tmpdir(),'script-quote-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

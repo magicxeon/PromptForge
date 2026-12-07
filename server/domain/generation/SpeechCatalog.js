@@ -12,6 +12,7 @@ export function loadSpeechCatalog() {
       || new Set(voices.voices.map(item => item.id)).size !== voices.voices.length
       || !models.models.some(item => item.id === models.defaultModelId)
       || !['maxRows', 'maxTextLength', 'maxStyleLength', 'maxAudioBytes', 'maxDocuments', 'maxCharacters', 'maxTakes', 'maxTitleLength', 'maxTags', 'maxTagLength', 'maxPageSize', 'pageSize', 'maxConcurrentPerActor'].every(key => Number.isSafeInteger(policy[key]) && policy[key] > 0)
+      || !Number.isSafeInteger(policy.maxConcurrentDubTakesPerActor) || policy.maxConcurrentDubTakesPerActor < 1
       || !Number.isSafeInteger(policy.maxPauseAfterMs) || policy.maxPauseAfterMs < 0
       || !Array.isArray(policy.inlineTags)) throw new Error('Invalid speech catalog');
     if (!['maxDesignLength', 'maxCustomVoices', 'maxDesignCandidates', 'maxProjectVoices', 'seedDraftLifetimeHours'].every(key => Number.isSafeInteger(policy[key]) && policy[key] > 0)

@@ -316,12 +316,17 @@ function VoiceInspector({
         q.requestId,
       );
       client.setQueryData([...prefix, "operation", q.id], op);
-    } finally {
+    } catch (err) {
+      if ((err as {code?:string}).code === "speech_actor_busy") {
+        await remember({ ...q.binding, operationId: undefined, operationRevision: undefined });
+        setOpId(undefined);
+        setError(t("takeBusy"));
+        return;
+      }
       setOpId(q.id);
-      void client.invalidateQueries({
-        queryKey: [...prefix, "operation", q.id],
-      });
+      throw err;
     }
+    setOpId(q.id);
   }
   useEffect(() => {
     if (operation.data?.status === "succeeded")

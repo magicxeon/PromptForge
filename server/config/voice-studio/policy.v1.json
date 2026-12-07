@@ -4,6 +4,7 @@
   "maxDocuments": 500, "maxCharacters": 500, "maxTakes": 5000,
   "pageSize": 20, "maxPageSize": 50, "maxAudioBytes": 33554432,
   "maxConcurrentPerActor": 1,
+  "maxConcurrentDubTakesPerActor": 2,
   "maxPauseAfterMs": 10000,
   "maxDesignLength": 1000, "maxCustomVoices": 100, "maxDesignCandidates": 20, "maxProjectVoices": 180,
   "seedDraftLifetimeHours": 24,

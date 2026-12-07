@@ -42,6 +42,7 @@ export function ExportDialog({
     [burn, setBurn] = useState(true);
   const [withVoice, setVoice] = useState(Boolean(defaultDubLanguage)),
     [keepScene, setKeepScene] = useState(true),
+    [wavSceneOnly, setWavSceneOnly] = useState(false),
     [error, setError] = useState(""),
     [pending, setPending] = useState<"frame" | "export" | null>(null),
     [result, setResult] = useState<Export | null>(null),
@@ -56,8 +57,10 @@ export function ExportDialog({
   const audible = p.cues.filter(
     (c) => speakerGain(p.mixer[lang] || {}, c.speaker || "") > 0,
   );
+  const sceneOnly = format === "wav" && wavSceneOnly;
+  const needsVoice = (format === "wav" && !sceneOnly) || (format === "mp4" && withVoice);
   const voiceTracks =
-    format === "wav" || (format === "mp4" && withVoice)
+    needsVoice
       ? audible
           .filter((c) => c.takes[lang])
           .map((c) => ({
@@ -76,7 +79,7 @@ export function ExportDialog({
           (format === "mp4" ? captions : [lang]).some(
             (l) => !(l === "source" ? c.text : c.translations[l])?.trim(),
           )) ||
-        ((format === "wav" || (format === "mp4" && withVoice)) &&
+        (needsVoice &&
           audible.includes(c) &&
           (!c.takes[lang] ||
             !canExportTake(takePlacement(c,c.takes[lang].durationMs,p.durationMs ?? undefined)))),
@@ -91,10 +94,11 @@ export function ExportDialog({
           format,
           language: lang,
           burnIn: burn && captions.length > 0,
-          includeDubbing: withVoice,
+          includeDubbing: !sceneOnly && withVoice,
+          sceneOnly,
           captionLanguages: captions,
-          sceneAudio: p.hasAudio !== false && keepScene && (format === "wav" || (format === "mp4" && withVoice)),
-          sourceGain: format === "wav" || (format === "mp4" && withVoice) ? Number(keepScene) : sourceGain,
+          sceneAudio: sceneOnly || (p.hasAudio !== false && keepScene && needsVoice),
+          sourceGain: sceneOnly ? 1 : needsVoice ? Number(keepScene) : sourceGain,
           dubGain,
         };
       if (preview) {
@@ -106,7 +110,7 @@ export function ExportDialog({
         setFrame(URL.createObjectURL(blob));
       } else {
         const file = await projectsApi.export(current, body);
-        if (body.sceneAudio && file.sceneAudioProcessor !== "bandit-v2")
+        if ((body.sceneAudio || sceneOnly) && file.sceneAudioProcessor !== "bandit-v2")
           throw new Error("dub_scene_export_unconfirmed");
         setResult(file);
         done(file);
@@ -159,7 +163,11 @@ export function ExportDialog({
               <label><input type="radio" name="export-sound" checked={!withVoice} onChange={() => setVoice(false)} />{t("exportOriginal")}</label>
               <label><input type="radio" name="export-sound" checked={withVoice} onChange={() => setVoice(true)} />{t("exportDub")}</label>
             </div>}
-            {(format === "wav" || withVoice) && <>
+            {format === "wav" && <div className="dub-export-choices">
+              <label><input type="radio" name="wav-sound" checked={!sceneOnly} onChange={() => setWavSceneOnly(false)} />{t("exportDub")}</label>
+              <label><input type="radio" name="wav-sound" disabled={p.hasAudio === false} checked={sceneOnly} onChange={() => setWavSceneOnly(true)} />{t("exportSceneOnly")}</label>
+            </div>}
+            {needsVoice && <>
               <label>{t("dubLanguage")}
                 <select value={lang} onChange={e => setLang(e.target.value)}>
                   {p.targetLanguages.map(l => <option key={l} value={l}>{t("lang." + l)}</option>)}
@@ -248,7 +256,7 @@ export function ExportDialog({
           {t("download")} {result.format.toUpperCase()}
         </a> : !busy && <button
           className="primary"
-          disabled={busy || !!issue || (!p.cues.length && format !== "mp4")}
+          disabled={busy || !!issue || (!p.cues.length && format !== "mp4" && !sceneOnly)}
           onClick={() => void run(false)}
         >
           {t("export")}

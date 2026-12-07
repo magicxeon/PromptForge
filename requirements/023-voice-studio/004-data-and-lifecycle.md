@@ -154,3 +154,22 @@ Stored provider profile and completed synthesized Takes have separate lifecycles
 archive/in-use deletion rules apply to replicated voices; remote deletion failures remain
 retryable with the same ID. Retain already-generated audio unless explicitly deleted.
 Actor switch/logout clears transient files, preview URLs and pending recording resources.
+
+An unmetered Seed dub take whose synchronous HTTP call returned a server error
+without an output or recovery identity ends as failed with its original error.
+Status reads and admission of another take must recognize older records in this
+condition without repeating the provider call. Reserved or uncertain transport
+outcomes keep their existing reconciliation path. Architecture map unchanged.
+
+### Pending fix — Seed dub take times out without a response
+
+When the 120-second provider timeout expires, show that the wait timed out
+and the provider outcome is unknown. Release the local generation slot so
+another cue can proceed. Preserve the original request ID for reconciliation
+and never automatically resubmit the timed-out take. An explicit retry must
+make clear that the previous request may have reached the provider.
+
+Acceptance: simulate a timeout without an HTTP response. Verify the waiting
+indicator stops, a different cue can start, and reopening the timed-out cue
+shows its status without dispatching another request. Verify the same recovery
+for a previously stuck take when its timeout can be identified.

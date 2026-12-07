@@ -11,6 +11,16 @@ import { assertOperatorTextAccess } from './SceneTranscriptionService.js';
 import { getAuthRuntime } from '../../config/authPolicy.js';
 import { AudioAssetService, alignCueSpeech, normalizeSeedWav, trimSilentCueTail } from '../assets/AudioAssetService.js';
 const speechProcessId = randomUUID();
+function isDubTake(record) {
+  return record.operation === 'speech' && record.model?.adapterKey === 'seed-speech' &&
+    record.snapshot?.voiceKind === 'custom' && !record.snapshot.documentKind &&
+    Boolean(record.snapshot.documentId && record.snapshot.rowId);
+}
+function failedLocalDubResponse(record, code) {
+  return isDubTake(record) && isUnmetered(record) && !record.reservationId &&
+    !record.outputAssetId && !record.outputUrl && !record.providerResponseId &&
+    /^speech_provider_http_5\d\d$/.test(code);
+}
 export class SpeechGenerationService {
   constructor({ repository = new SpeechOperationRepository(), credits = creditApplicationService, queue = queueManager,
     provider = new GeminiSpeechProvider(), seedProvider = new SeedSpeechProvider(), assets = new AudioAssetService(), catalog = loadSpeechCatalog, available = assertSpeechAvailable, runtime = getAuthRuntime } = {}) {
@@ -121,8 +131,16 @@ export class SpeechGenerationService {
         const designs = records.filter(item => item.operation === 'voice_design' && !item.voiceDeletedAt && !['quoted','failed'].includes(item.status));
         if (designs.length >= this.catalog().policy.maxProjectVoices) throw speechError('speech_voice_project_limit', 409);
       }
-      const active = records.filter(item => item.ownerUserId === actorContext.userId && ['admitting', 'queued', 'dispatching', 'delivered', 'reconciliation_required'].includes(item.status));
-      if (active.length >= this.catalog().policy.maxConcurrentPerActor) throw speechError('speech_actor_busy', 409);
+      const active = records.filter(item => item.ownerUserId === actorContext.userId &&
+        ['admitting', 'queued', 'dispatching', 'delivered', 'reconciliation_required'].includes(item.status) &&
+        !(item.status === 'reconciliation_required' && failedLocalDubResponse(item, item.errorCode)));
+      const policy = this.catalog().policy;
+      const dubTake = isDubTake(record);
+      const limit = dubTake && active.every(item => isDubTake(item) && item.status !== 'reconciliation_required')
+        ? policy.maxConcurrentDubTakesPerActor : policy.maxConcurrentPerActor;
+      if (active.length >= limit || (dubTake && active.some(item =>
+        item.snapshot?.documentId === snapshot.documentId && item.snapshot.rowId === snapshot.rowId)))
+        throw speechError('speech_actor_busy', 409);
       if (isUnmetered(record)) records.push(record);
       Object.assign(record, { status: 'admitting', requestId,
         ...(record.snapshot.sourceType || isUnmetered(record) ? { admissionProcessId: speechProcessId } : {}),
@@ -229,7 +247,7 @@ export class SpeechGenerationService {
     } catch (error) {
       const rejectedStatus = /^speech_provider_http_(\d{3})$/.exec(error.code || '');
       const definitiveRejection = rejectedStatus && [400,401,403,404,413,422,429].includes(Number(rejectedStatus[1]));
-      const status = dispatched && !definitiveRejection ? 'reconciliation_required' : 'failed';
+      const status = dispatched && !definitiveRejection && !failedLocalDubResponse(record, error.code) ? 'reconciliation_required' : 'failed';
       if (status === 'failed' && (record.reservationId || record.sourceAssetId)) {
         if (record.snapshot.sourceType) return this.releaseRejectedDesign(record, actorContext, error.code?.startsWith('speech_') ? error.code : 'speech_failed');
         try { await this.credits.refundForJob({ userId: actorContext.userId, reservationId: record.reservationId, jobId: record.id, reasonCode: 'speech_not_accepted' }); }
@@ -286,6 +304,9 @@ export class SpeechGenerationService {
   async read({ actorContext, id }) {
     this.actor(actorContext); const record = await this.repository.get(id, actorContext.userId);
     if (!record) throw speechError('speech_not_found', 404);
+    if (record.status === 'reconciliation_required' && failedLocalDubResponse(record, record.errorCode)) {
+      return this.publicRecord(await this.repository.update(id, actorContext.userId, { status: 'failed' }));
+    }
     if (record.operation === 'voice_design' && record.model?.adapterKey === 'seed-speech'
       && record.status === 'reconciliation_required' && record.errorCode === 'speech_invalid_wav'
       && record.reservationId && !record.outputAssetId && !record.outputUrl && !record.durationMs && !record.providerVoiceId) {

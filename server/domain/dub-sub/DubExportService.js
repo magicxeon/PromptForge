@@ -270,6 +270,7 @@ export async function renderExport({
   burnIn,
   includeDubbing,
   sceneAudio = false,
+  sceneOnly = false,
   sourceGain,
   dubGain,
   source,
@@ -278,6 +279,10 @@ export async function renderExport({
   openTake,
   fontsDir = DUB_SUB_FONTS_DIR,
 }) {
+  if (format === "wav" && sceneOnly) {
+    await fs.copyFile(await sceneAudioFile(source, dir), output);
+    return;
+  }
   let audio;
   if (format === "wav" || (format === "mp4" && includeDubbing)) {
     audio = await mix(project, language, dir, openTake);

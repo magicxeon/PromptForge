@@ -24,6 +24,7 @@
   "quote": "Estimate take",
   "generateTake": "Generate take",
   "requestMissing": "This take request could not be found.",
+  "takeBusy": "Voice generation is busy. Once a take finishes, try creating this take again.",
   "retryTake": "Retry the saved request",
   "editTake": "Return to voice settings",
   "generate": "Generate take · up to {{credits}} Credits",

@@ -26,6 +26,23 @@ import { renderExport, renderPreview } from "./DubExportService.js";
 import { sceneTranscriptionPolicy } from "../generation/SceneTranscriptionService.js";
 
 const prefix = "/api/dub-sub/projects/";
+function exportLabel(format, language, body, hasBackground) {
+  if (format === "srt" || format === "vtt") return "ซับ-" + (language === "source" ? "ต้นฉบับ" : language);
+  if (body.sceneOnly) return "เสียงฉาก";
+  if (format === "mp4") return body.includeDubbing ? "วิดีโอพากย์-" + language : "วิดีโอเสียงต้นฉบับ";
+  return (hasBackground ? "เสียงพากย์ผสม-" : "เสียงพากย์-") + language;
+}
+function exportFilename(name, record) {
+  const fallback = {mp4:"วิดีโอ",wav:"เสียง",srt:"ซับ",vtt:"ซับ"};
+  const suffix = "-" + (record.exportLabel || fallback[record.format]) + "." + record.format;
+  const safe = name.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/gu, "-").trim() || "Project";
+  let title = "";
+  for (const ch of safe) {
+    if (Buffer.byteLength(title + ch + suffix) > 240) break;
+    title += ch;
+  }
+  return title + suffix;
+}
 // A preparation from an earlier local server process has never reached dispatch.
 const sceneProcessId = randomUUID();
 function transcriptionRange(project, range) {
@@ -340,7 +357,7 @@ export class DubProjectService {
       if (!record) throw dubError("dub_export_missing", 404);
       return {
         path: path.join(dir, record.id + "." + record.format),
-        filename: "subtitles-" + record.revision + "." + record.format,
+        filename: exportFilename(project.name, record),
         type: {
           srt: "application/x-subrip",
           vtt: "text/vtt",
@@ -382,6 +399,8 @@ export class DubProjectService {
         : [language];
     if (body.cueIds !== undefined) fail();
     if (body.sceneAudio !== undefined && typeof body.sceneAudio !== "boolean") fail();
+    if (body.sceneOnly !== undefined && typeof body.sceneOnly !== "boolean") fail();
+    if (body.sceneOnly && (format !== "wav" || !p.media.hasAudio)) fail();
     const sceneAudio = body.sceneAudio === true && (format === "wav" || (format === "mp4" && body.includeDubbing === true));
     const sourceGain =
       body.sourceGain ?? (sceneAudio ? 1 : body.includeDubbing || format === "wav" ? 0 : 1);
@@ -407,7 +426,7 @@ export class DubProjectService {
       captionLanguages,
       sourceGain,
       dubGain,
-      sceneAudio ? "bandit-v2-confirmed" : null,
+      body.sceneOnly ? "bandit-v2-scene-only" : sceneAudio ? "bandit-v2-confirmed" : null,
     ]);
     if (this.running.has(key)) return this.running.get(key);
     const prior = p.operations.find(
@@ -498,6 +517,7 @@ export class DubProjectService {
         burnIn: body.burnIn === true,
         includeDubbing: body.includeDubbing === true,
         sceneAudio: body.sceneAudio === true,
+        sceneOnly: body.sceneOnly === true,
         source: path.join(directory, p.media.folder, "media"),
         dir: tmp,
         output,
@@ -515,8 +535,9 @@ export class DubProjectService {
       const record = {
         id: exportId,
         format,
-        sceneAudioProcessor: body.sceneAudio === true && sourceGain > 0 && p.media.hasAudio &&
-          (format === "wav" || (format === "mp4" && body.includeDubbing === true)) ? "bandit-v2" : null,
+        exportLabel: exportLabel(format, language, body, sourceGain > 0 && p.media.hasAudio),
+        sceneAudioProcessor: (body.sceneOnly || (body.sceneAudio === true && sourceGain > 0 && p.media.hasAudio &&
+          (format === "wav" || (format === "mp4" && body.includeDubbing === true)))) ? "bandit-v2" : null,
         language,
         captionLanguages,
         revision: p.revision,
