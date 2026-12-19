@@ -236,6 +236,52 @@ test("explicit performance acceptance survives resume, accepts a pause mismatch 
   assert.equal((await f.step(batch.id)).items[1].errorCode,"dub_take_overlap");
 });
 
+test("manual take selection survives a running batch for the same and other cues", async t => {
+  const f = await fixture(t);
+  await f.repo.mutate(f.actor, f.project.id, f.project.revision, project => {
+    project.durationMs = 6000;
+    for (const cue of project.cues.slice(0, 2))
+      cue.voiceBindings.th = { documentId: "manual", rowId: cue.id };
+  });
+  const project = await f.repo.get(f.actor, f.project.id);
+  const batch = await f.service.batches.prepare(f.actor, project.id, {
+    revision: project.revision, language: "th", mode: "missing",
+  }, f.noop);
+  await f.step(batch.id);
+  f.service.voiceStudio.getDubTake = async (_, id) => ({
+    id, documentId: "manual", rowId: id, audioUrl: "/take.wav",
+    durationMs: 700, inputSnapshot: { boundaryTimingOnly: true },
+  });
+  const select = (cueId, revision) => f.service.batches.useTakeBoundaries(f.actor, project.id, {
+    revision, language: "th", cueId, takeId: cueId,
+  }, f.noop);
+  const originalRead = f.service.voiceStudio.readGeneration;
+  const readStarted = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  f.service.voiceStudio.readGeneration = async (...args) => {
+    readStarted.resolve();
+    await finishRead.promise;
+    return originalRead(...args);
+  };
+  const polling = f.step(batch.id);
+  await readStarted.promise;
+  const selecting = select("cue1", project.revision);
+  finishRead.resolve();
+  await Promise.all([polling, selecting]);
+  f.service.voiceStudio.readGeneration = originalRead;
+  const updated = await f.repo.get(f.actor, project.id);
+  await select("cue0", updated.revision);
+  const operationId = f.requests[0].quoteId;
+  f.jobs.set(operationId, { status: "succeeded", take: { id: "batch-take" } });
+  const advanced = await f.step(batch.id);
+  assert.equal(advanced.items.find(item => item.cueId === "cue1").status, "done");
+  const saved = await f.repo.get(f.actor, project.id);
+  assert.equal(saved.cues[0].takes.th.id, "cue0");
+  assert.equal(saved.cues[1].takes.th.id, "cue1");
+  assert.equal(saved.dubBatches.th.status, "running");
+  assert.equal(f.requests.length, 1);
+});
+
 test("free speech placement uses only the cue length, never the source waveform",async t=>{
   const f=await fixture(t);
   const project=await f.repo.mutate(f.actor,f.project.id,f.project.revision,p=>{
@@ -271,6 +317,51 @@ test("manual selection of a take 40 ms over its cue requires the exact confirmed
   const saved=await f.repo.get(f.actor,p.id);
   assert.equal(saved.cues[1].takes.th.confirmedOverrunMs,40);
   assert.equal(saved.cues[1].endMs,p.cues[1].endMs);
+});
+
+test("manual selection keeps an early-ending take at the existing offset", async t => {
+  const f = await fixture(t);
+  const project = await f.repo.mutate(f.actor, f.project.id, f.project.revision, p => {
+    p.durationMs = 6000;
+    p.cues[1].offsetMs = 50;
+    p.cues[1].voiceBindings.th = { documentId: "doc", rowId: "row" };
+  });
+  const take = {
+    id: "early", documentId: "doc", rowId: "row", audioUrl: "/take.wav", durationMs: 1400,
+    inputSnapshot: { speechTailMs: 500, speechWindows: [{ startMs: 100, endMs: 1900 }] },
+  };
+  f.service.voiceStudio.getDubTake = async () => take;
+  f.service.analyzeSourceRhythms = async () => assert.fail("manual choice must not analyze source");
+  f.service.voiceStudio.measureDubTake = async () => assert.fail("manual choice must not measure waveform");
+  const saved = await f.service.batches.useTakeBoundaries(f.actor, project.id, {
+    revision: project.revision, language: "th", cueId: "cue1", takeId: take.id,
+  }, f.noop);
+  const cue = saved.cues[1];
+  assert.equal(cue.offsetMs, 50);
+  assert.equal(cue.takes.th.id, take.id);
+  assert.equal(cue.takes.th.internalPausesAccepted, true);
+  assert.equal(canExportTake(takePlacement(cue, take.durationMs, project.durationMs)), true);
+});
+
+test("manual selection keeps the whole take when it fits the quoted speech buffer", async t => {
+  const f = await fixture(t);
+  const project = await f.repo.mutate(f.actor, f.project.id, f.project.revision, p => {
+    p.durationMs = 8000;
+    p.cues = p.cues.slice(0, 2);
+    p.cues[1].endMs = 7100;
+    p.cues[1].voiceBindings.th = { documentId: "doc", rowId: "row" };
+  });
+  const take = {
+    id: "buffered", documentId: "doc", rowId: "row", audioUrl: "/take.wav", durationMs: 5580,
+    inputSnapshot: { speechTailMs: 500, targetDurationMs: 5600 },
+  };
+  f.service.voiceStudio.getDubTake = async () => take;
+  f.service.analyzeSourceRhythms = async () => assert.fail("manual choice does not analyze source");
+  const saved = await f.service.batches.useTakeBoundaries(f.actor, project.id, {
+    revision: project.revision, language: "th", cueId: "cue1", takeId: take.id,
+  }, f.noop);
+  assert.equal(saved.cues[1].takes.th.confirmedOverrunMs, 480);
+  assert.equal(saved.cues[1].takes.th.durationMs, 5580);
 });
 
 test("manual take acceptance checks the bound voice row and expires after changing cue timing",async t=>{

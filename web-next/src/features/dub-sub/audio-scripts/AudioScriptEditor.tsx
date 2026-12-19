@@ -52,22 +52,38 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     latest.current = next;
     setDraft(next);
   }, []);
-  const apply = useCallback((next: VoiceDocument) => {
+  const apply = useCallback((next: VoiceDocument, base = saved.current) => {
+    if (next.revision < saved.current.revision) return;
+    const local = latest.current;
     saved.current = next;
-    publish(next);
+    if (local === base) publish(next);
+    else {
+      const baseRows = new Map(base.rows.map(row => [row.id, row]));
+      const nextRows = new Map(next.rows.map(row => [row.id, row]));
+      publish({...next, rows:local.rows.map(row => {
+        const updated = nextRows.get(row.id);
+        if (!updated) return row;
+        if (row === baseRows.get(row.id)) return updated;
+        return {...row, selectedTakeId:updated.selectedTakeId,
+          selectedTakeCurrent:row.selectedTakeId === updated.selectedTakeId && row.selectedTakeCurrent && updated.selectedTakeCurrent};
+      })});
+    }
     setSaveError("");
     client.setQueryData(["audio-scripts", scope, next.id], next);
     void client.invalidateQueries({ queryKey: ["audio-scripts", scope, "list"] });
   }, [client, publish, scope]);
-  const persist = useCallback(async () => {
-    if (activeSave.current) return activeSave.current;
+  const persist = useCallback(async function saveLatest(): Promise<VoiceDocument> {
+    if (activeSave.current) {
+      await activeSave.current;
+      return saveLatest();
+    }
     const snapshot = latest.current;
     if (snapshot === saved.current) return snapshot;
     const { epoch } = getIdentitySnapshot();
     setSaving(true);
     const request = voiceApi.saveDocument(snapshot).then(doc => {
       assertIdentityEpoch(epoch);
-      apply(doc);
+      apply(doc,snapshot);
       return doc;
     }).catch((e: unknown) => {
       const conflict = e && typeof e === "object" && ("status" in e && e.status === 409 || "code" in e && e.code === "voice_revision_conflict");
@@ -131,11 +147,11 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     <header className="as-page-head">
       <div><h1>{draft.title}</h1><span className="as-meta">{languages.of(draft.language)} · {t("lineCount", { count: draft.rows.length })}</span></div>
       <div className="as-actions"><span role="status">{t(saving ? "saving" : dirty ? "unsaved" : "saved")}</span>
-        <button disabled={!dirty || busy} onClick={() => void persist().catch(() => {})}><Save size={16} aria-hidden />{t("save")}</button></div>
+        <button disabled={!dirty || saving} onClick={() => void persist().catch(() => {})}><Save size={16} aria-hidden />{t("save")}</button></div>
     </header>
     {saveError && <p role="alert" className="as-error">{t(saveError)} {saveError === "conflict" && <button onClick={async () => {
       const { epoch } = getIdentitySnapshot();
-      try { const fresh = await voiceApi.document(initial.id); assertIdentityEpoch(epoch); apply(fresh); } catch { setSaveError("saveError"); }
+      try { const fresh = await voiceApi.document(initial.id); assertIdentityEpoch(epoch); apply(fresh,latest.current); } catch { setSaveError("saveError"); }
     }}>{t("reload")}</button>}</p>}
     {!!actions.errors._ && <p className="as-error" role="alert">{actions.errors._}</p>}
     <section aria-label={t("whole")} className="as-whole">
@@ -156,11 +172,11 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     {choices.isError && <p role="alert">{t("voiceError")} <button onClick={() => void choices.refetch()}>{t("retry")}</button></p>}
     {choices.isSuccess && !voices.length && <p className="as-voice-note">{t("noVoices")}</p>}
     {policy && <div className="as-lines">{draft.rows.map((row, index) => <ScriptLine key={row.id} row={row} index={index}
-      count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={busy} canGenerate={canGenerate}
+      count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={actions.wholeBusy || actions.runningKeys.has(row.id)} canGenerate={canGenerate}
       choicesReady={choices.isSuccess} characters={characters} voices={voices} policy={policy} controls={model?.capabilities.audioControls as AudioControls | undefined}
       actions={actions} update={changes => updateRow(row.id, changes)} move={delta => move(index, delta)}
       remove={() => setRemoveId(row.id)} newSpeaker={() => setSpeakerRow(row.id)} />)}</div>}
-    <button className="as-add-line" disabled={busy || !policy || draft.rows.length >= policy.maxRows} onClick={addRow}><Plus size={17} aria-hidden />{t("addLine")}</button>
+    <button className="as-add-line" disabled={actions.wholeBusy || !policy || draft.rows.length >= policy.maxRows} onClick={addRow}><Plus size={17} aria-hidden />{t("addLine")}</button>
     {speakerRow && <ScriptSpeaker playback={actions} voices={voices} characters={characters} language={draft.language}
       color={config.speakerColors[characters.length % config.speakerColors.length]}
       onClose={() => setSpeakerRow("")} onRefresh={() => choices.refetch()}

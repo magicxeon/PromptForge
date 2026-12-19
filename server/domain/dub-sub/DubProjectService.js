@@ -68,6 +68,7 @@ function selectedCaptions(project, body, language, allowEmpty = false) {
     fail();
   return requested;
 }
+import { seriesSettings, timelineHistory } from "./series.js";
 export class DubProjectService {
   constructor({
     repo = new DubProjectRepository(),
@@ -121,6 +122,12 @@ export class DubProjectService {
             : op.status,
       })),
     };
+  }
+  series(actor, body, verify) {
+    return seriesSettings(this.repo, this.voiceStudio, actor, body, verify);
+  }
+  voiceHistory(actor) {
+    return timelineHistory(this.repo, this.voiceStudio, actor);
   }
   async list(actor, query) {
     const result = await this.repo.list(actor, query);

@@ -47,6 +47,9 @@ export function registerDubSubRoutes(app, { projects }) {
   route("post", "", (req, actor, id, body) =>
     projects.create(actor, body, verifyIdentity(req)),
   );
+  route("get", "/series", (_, actor) => projects.series(actor));
+  route("patch", "/series", (req, actor, id, body) => projects.series(actor, body, verifyIdentity(req)));
+  route("get", "/voice-history", (_, actor) => projects.voiceHistory(actor));
   route("get", "/:id", (req, actor, id) => projects.get(actor, id));
   route("get", "/:id/transcribe/:requestId/progress", (req, actor, id) =>
     projects.sceneProgress(actor, id, req.params.requestId));

@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import { useState } from "react";
 import type { CueDelivery } from "./projectApi";
 
 const api = vi.hoisted(() => ({
+  mediaBlob: vi.fn(),
   catalog: vi.fn(),
   characters: vi.fn(),
   customVoices: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, options?:{number?:number}) => key==="takeNumber" ? "Take "+options?.number : key }),
 }));
 vi.mock("../../lib/canonical", () => ({
+  apiMediaBlob: api.mediaBlob,
   useActor: () => ({ identityScope: "session:a" }),
   getIdentitySnapshot: () => ({ epoch: 0 }),
   pollingPolicy: { comparison: () => false },
@@ -203,7 +206,7 @@ it.each([[true,"source",0], [false,"within",0], [false,"full",0], [false,"full",
   expect(api.generate).toHaveBeenCalledTimes(1);
 });
 
-it.each(["original", "edited"])("recovers a missing direct operation with %s cue text", async (text) => {
+it.each(["original", "edited", "timeout"])("handles an interrupted direct operation with %s cue text", async (text) => {
   policy.creditsEnabled = false;
   const requestId = crypto.randomUUID();
   const id = "speech_" + requestId;
@@ -218,10 +221,30 @@ it.each(["original", "edited"])("recovers a missing direct operation with %s cue
   api.document.mockResolvedValue({id:"doc", modelId:"dola-seed-audio", language:"en", revision:2,
     rows:[{id:"row", characterPresetId:"hero", text:"original", delivery:{}, enabled:true}]});
   api.operation.mockRejectedValue(Object.assign(new Error("missing"), {status:404}));
+  if (text === "timeout") api.operation.mockResolvedValue({id,status:"reconciliation_required",errorCode:"speech_dub_unconfirmed"});
   api.takes.mockResolvedValue({items:[]});
   const client = new QueryClient({defaultOptions:{queries:{retry:false, gcTime:0}}});
   render(<QueryClientProvider client={client}><DubVoice projectId="p" cueId="c" text={text} language="en" speaker="Hero"
     binding={binding} loadSpeechWindows={async () => [{startMs:250,endMs:750}]} onBind={onBind} onUse={() => {}} onDeliveryChange={() => {}} /></QueryClientProvider>);
+  if (text === "timeout") {
+    await screen.findByText("takeUnknown");
+    expect(screen.queryByText("review")).toBeNull();
+    const prototype = HTMLDialogElement.prototype;
+    const original = Object.getOwnPropertyDescriptor(prototype,"showModal");
+    Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){
+      this.open=true;
+      this.close=()=>{this.open=false;};
+    }});
+    try {
+      fireEvent.click(screen.getByText("generateTake"));
+      await screen.findByText("confirmNewTake");
+    } finally {
+      if (original) Object.defineProperty(prototype,"showModal",original);
+      else Reflect.deleteProperty(prototype,"showModal");
+    }
+    expect(api.generate).not.toHaveBeenCalled();
+    return;
+  }
   await screen.findByText("requestMissing");
   expect(api.generate).not.toHaveBeenCalled();
   if (text === "original") {
@@ -252,6 +275,38 @@ it("puts the completed take above existing takes and keeps the timeline marker o
   await waitFor(()=>expect(Array.from(view.container.querySelectorAll(".dub-take strong"),node=>node.textContent))
     .toEqual(["Take 3 · ","Take 2 · ","Take 1 · "]));
   expect(screen.getByText("selected").closest(".dub-take")?.querySelector("strong")?.textContent).toBe("Take 1 · ");
+  api.mediaBlob.mockResolvedValue(new Blob(["wav"], {type:"audio/wav"}));
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:test");
+    static revokeObjectURL = vi.fn();
+  });
+  const click = vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(() => {});
+  try {
+    const more = screen.getAllByRole("button", {name:"takeActions"});
+    expect(screen.queryByRole("button", {name:"downloadTake"})).toBeNull();
+    expect(screen.getAllByRole("button", {name:"listen"})).toHaveLength(3);
+    expect(screen.getAllByRole("button", {name:"use"})).toHaveLength(2);
+    fireEvent.click(more[0]);
+    expect(more[0].getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(more[1]);
+    expect(more[0].getAttribute("aria-expanded")).toBe("false");
+    expect(more[1].getAttribute("aria-expanded")).toBe("true");
+    const activeTake = within(more[1].closest<HTMLElement>(".dub-take")!);
+    expect(activeTake.getByRole("button", {name:"save"})).toBeTruthy();
+    expect(activeTake.getByRole("button", {name:"deleteTake"})).toBeTruthy();
+    fireEvent.click(activeTake.getByRole("button", {name:"downloadTake"}));
+    await waitFor(()=>expect(click).toHaveBeenCalledOnce());
+    expect(api.mediaBlob).toHaveBeenCalledWith("/outputs/t2.wav");
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("dub-en-0ms-take-2.wav");
+    fireEvent.click(more[2]);
+    expect(within(more[2].closest<HTMLElement>(".dub-take")!)
+      .getByRole<HTMLButtonElement>("button", {name:"deleteTake"}).disabled).toBe(true);
+    fireEvent.click(more[2]);
+    expect(screen.queryByRole("button", {name:"downloadTake"})).toBeNull();
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("stops and detaches the private preview when the inspector closes", async () => {

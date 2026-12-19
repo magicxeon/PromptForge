@@ -161,7 +161,14 @@ Status reads and admission of another take must recognize older records in this
 condition without repeating the provider call. Reserved or uncertain transport
 outcomes keep their existing reconciliation path. Architecture map unchanged.
 
-### Pending fix — Seed dub take times out without a response
+### Seed dub take times out without a response
+
+Generation distinguishes Seed timeouts and releases only ended unmetered dub
+attempts with no reservation, response identity or output. Recognize legacy
+speech_failed after 120 seconds as uncertain, without claiming a proven timeout.
+Keep reconciliation and request identity in storage. Voice Studio excludes these
+from row locks. Dub & Sub warns before a manual replacement. Check admission,
+duplicate replay, status and UI with isolated fixtures. Architecture map unchanged.
 
 When the 120-second provider timeout expires, show that the wait timed out
 and the provider outcome is unknown. Release the local generation slot so

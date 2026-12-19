@@ -32,6 +32,7 @@ function publicScript(document, characters) {
 const characterMap = characters => new Map(characters.map(c => [c.id, c]));
 function activeRowOperations(documentId, operations) {
   return new Map(operations.filter(op => op.snapshot?.documentId === documentId &&
+    !(op.status === 'reconciliation_required' && ['speech_dub_timeout','speech_dub_unconfirmed'].includes(op.errorCode)) &&
     ['admitting','queued','dispatching','delivered','reconciliation_required'].includes(op.status))
     .map(op => [op.snapshot.rowId, op.id]));
 }
@@ -257,6 +258,11 @@ export class VoiceStudioApplicationService {
     const voice = await this.customVoices.resolve(actor, character.voiceId, {selection:true});
     if (voice.modelId !== 'dola-seed-audio' || voice.language !== language) throw voiceError('dub_voice_required', 422);
     return { characterRevision: character.revision, voiceId: voice.id, voiceRevision: voice.revision };
+  }
+  async dubVoiceIndex(actor, kind) {
+    const rows = await this.repo.list(kind === 'takes' ? 'takes' : 'customVoices', owner(actor));
+    return new Map(rows.filter(r => !r.deletingAt && (kind === 'takes' || (r.savedAt && this.customVoices.state(r) === 'ready'))).map(r =>
+      [r.id, kind === 'takes' ? r.inputSnapshot?.voiceId : r.language]));
   }
   async getDubTake(actor,id) {
     const take = await this.repo.get('takes',id,owner(actor));

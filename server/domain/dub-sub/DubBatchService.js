@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { dubError } from "../../repositories/dub-sub/DubProjectRepository.js";
 import { workspaceCreditDecision } from "../credits/WorkspaceCreditPolicy.js";
 import { fitTakeOffset } from "./fitTakeOffset.js";
-import { bufferedTiming, speechHorizonMs, takePlacement } from "./takePlacement.js";
+import { bufferedTiming, fitsSpeechTail, speechHorizonMs, takePlacement } from "./takePlacement.js";
 
 const modelId = "dola-seed-audio";
 const fingerprint = (value) =>
@@ -94,17 +94,22 @@ function summarize(batch) {
 export class DubBatchService {
   constructor(projects) {
     this.projects = projects;
-    this.locks = new Set();
+    this.locks = new Map();
   }
-  async exclusive(actor, id, work) {
+  async exclusive(actor, id, work, waitForTurn = false) {
     return this.projects.useProject(actor, id, async (project) => {
       const key = this.projects.repo.directory(actor, id);
-      if (this.locks.has(key)) throw dubError("dub_batch_busy", 409);
-      this.locks.add(key);
+      while (this.locks.has(key)) {
+        if (!waitForTurn) throw dubError("dub_batch_busy", 409);
+        await this.locks.get(key);
+      }
+      let release;
+      this.locks.set(key, new Promise(resolve => { release = resolve; }));
       try {
         return await work(await this.projects.repo.get(actor, project.id));
       } finally {
         this.locks.delete(key);
+        release();
       }
     });
   }
@@ -270,8 +275,6 @@ export class DubBatchService {
       if (revision!==project.revision) throw dubError("dub_revision_conflict",409);
       if (!project.targetLanguages.includes(language)) throw dubError("dub_invalid_input",422);
       if (project.tracks?.[language]?.locked) throw dubError("dub_track_locked",409);
-      const batch=project.dubBatches?.[language];
-      if (batch?.status==="running") throw dubError("dub_batch_busy",409);
       const cue=project.cues.find(c=>c.id===cueId);
       const binding=cue?.voiceBindings?.[language];
       if (!binding?.rowId || !binding.documentId) throw dubError("dub_batch_changed",409);
@@ -281,36 +284,38 @@ export class DubBatchService {
       if (take.rowId!==binding.rowId || take.documentId!==binding.documentId)
         throw dubError("dub_batch_changed",409);
       const freeTiming=take.inputSnapshot?.boundaryTimingOnly && !take.inputSnapshot.speechWindows;
-      let offsetMs=freeTiming ? 0 : cue.offsetMs ?? 0;
+      const offsetMs=freeTiming ? 0 : cue.offsetMs ?? 0;
       const explicitOverrun=confirmedOverrunMs!==undefined;
+      const placement=takePlacement({...cue,offsetMs},take.durationMs,project.durationMs);
       if (explicitOverrun) {
-        const placement=takePlacement({...cue,offsetMs},take.durationMs,project.durationMs);
         if (placement.start<0 || placement.fits || !(confirmedOverrunMs>0) ||
             take.durationMs-placement.availableMs!==confirmedOverrunMs)
           throw dubError("dub_take_exceeds_window",422);
-      } else {
-        let candidate=take;
-        if (!freeTiming && !take.inputSnapshot?.speechTailMs) {
-          const rhythms=await this.projects.analyzeSourceRhythms(this.projects,actor,project,[cue],verify);
-          candidate={...take,inputSnapshot:{...take.inputSnapshot,speechWindows:rhythms.get(cueId)}};
-        }
-        // Manual selection fits this cue independently, allowing simultaneous dialogue.
-        const fit=await fitTakeOffset({...project,cues:[cue]},cue,language,candidate,voice,actor,false,!take.inputSnapshot?.speechTailMs || !!take.inputSnapshot.boundaryTimingOnly);
-        if (fit.errorCode) throw dubError(fit.errorCode,422);
-        offsetMs=fit.offsetMs;
+      } else if (!placement.fits &&
+          !fitsSpeechTail(placement,take.inputSnapshot,speechHorizonMs(project,cue,language))) {
+        throw dubError("dub_take_exceeds_window",422);
       }
       await verify();
-      const placed=placeBatchTake(cue,language,take,offsetMs,project,!explicitOverrun && (!take.inputSnapshot?.speechTailMs || !!take.inputSnapshot.boundaryTimingOnly));
+      const placed=placeBatchTake(cue,language,take,offsetMs,project,true);
       if (explicitOverrun) placed.takes[language].confirmedOverrunMs=confirmedOverrunMs;
       const cues=project.cues.map(c=>c.id===cueId ? placed : c);
       const committed=await this.projects.commitCues(actor,id,cues,()=>this.projects.repo.mutate(actor,id,revision,p=>{
         p.cues=cues;
         const b=p.dubBatches?.[language];
-        const item=b?.items.find(i=>i.cueId===cueId && i.operationId===take.id && hasCandidate(i));
-        if (item) {item.status="done"; delete item.errorCode; item.internalPausesAccepted=!explicitOverrun; b.status=summarize(b);}
+        const item=b?.items.find(i=>i.cueId===cueId);
+        if (item && b.status !== "prepared") {
+          if (["working", "review"].includes(item.status)) {
+            item.manualTakeSelected = true;
+          } else {
+            item.status = "done";
+            delete item.errorCode;
+            item.internalPausesAccepted = true;
+          }
+          b.status = summarize(b);
+        }
       }));
       return this.projects.view(committed);
-    });
+    }, true);
   }
   async retime(actor,id,batchId,revision,verify,pauseException) {
     return this.exclusive(actor,id,async project=>{
@@ -438,6 +443,7 @@ export class DubBatchService {
           !await castStillMatches(voice,actor,item,batch.language)))
         return setStatus("needs_listen","dub_batch_changed");
       if (!op || op.status === "quoted") {
+        if (item.manualTakeSelected) return setStatus("done");
         if (item.fromExisting) return setStatus("failed","dub_batch_changed");
         if (!batch.timed) return setStatus("failed", "dub_batch_changed");
         if (project.tracks?.[batch.language]?.locked)
@@ -484,10 +490,14 @@ export class DubBatchService {
           throw err;
         }
       }
-      if (op.status === "failed") return setStatus("failed", op.errorCode);
+      if (op.status === "failed")
+        return item.manualTakeSelected ? setStatus("done") : setStatus("failed", op.errorCode);
+      if (op.status === "reconciliation_required" && ["speech_dub_timeout", "speech_dub_unconfirmed"].includes(op.errorCode))
+        return item.manualTakeSelected ? setStatus("done") : setStatus("failed", op.errorCode);
       if (op.status === "reconciliation_required")
         return setStatus("review", op.errorCode);
       if (op.status !== "succeeded") return setStatus("working");
+      if (item.manualTakeSelected) return setStatus("done");
       if (project.tracks?.[batch.language]?.locked)
         return setStatus("failed", "dub_track_locked");
       if (!unchanged || !op.take)

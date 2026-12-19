@@ -4,17 +4,68 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { promises as fs, createReadStream } from 'node:fs';
 import os from 'node:os';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { DubProjectRepository } from '../server/repositories/dub-sub/DubProjectRepository.js';
 import { DubProjectService } from '../server/domain/dub-sub/DubProjectService.js';
 import { registerDubSubRoutes } from '../server/app/routes/dubSubRoutes.js';
 import { DubLanguageService } from '../server/domain/dub-sub/DubLanguageService.js';
-import { prepareMedia } from '../server/domain/dub-sub/DubMediaService.js';
+import { boundedCopy, prepareMedia } from '../server/domain/dub-sub/DubMediaService.js';
 import { renderExport, renderPreview } from '../server/domain/dub-sub/DubExportService.js';
 import { tracksFor } from '../server/domain/dub-sub/projectFields.js';
 import { VoiceStudioApplicationService } from '../server/domain/voice-studio/VoiceStudioApplicationService.js';
 import { VoiceStudioRepository } from '../server/repositories/voice-studio/VoiceStudioRepository.js';
+
+test('series ordering, scoped voice defaults and timeline usage are independent of editing', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'dub-series-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const repo = new DubProjectRepository(root);
+  const actor = {userId:'a'}, other={userId:'b'};
+  const voices = new VoiceStudioRepository({files:{customVoices:path.join(root,'voices.json'),takes:path.join(root,'takes.json')}});
+  const service = new DubProjectService({repo,voiceStudio:new VoiceStudioApplicationService({repository:voices})});
+  await voices.insert('customVoices','a',{id:'v',savedAt:'today',language:'th'});
+  await voices.insert('takes','a',{id:'used',inputSnapshot:{voiceId:'v'}});
+  const cue={speaker:'s',takes:{th:{id:'used'}},voiceBindings:{th:{voiceId:'other'}}};
+  const p=await repo.create(actor,{name:'A',cues:[cue,cue],speakerProfiles:{s:{name:'N'}}});
+  const b=await repo.create(actor,{name:'B'});
+  const c=await repo.create(actor,{name:'C'});
+  const state={version:0,groups:[{name:'series',voices:['v'],cast:[{name:'N',defaults:[{id:'v',language:'th'}]}],
+    projects:[b,p].map(({id},i)=>({id,episode:i+1,links:[]}))}]};
+  await assert.rejects(service.series(other,state));
+  const saved=await service.series(actor,state);
+  await assert.rejects(service.series(actor,state),{code:'dub_revision_conflict'});
+  saved.groups[0].cast[0].defaults[0].language='zh';
+  await assert.rejects(service.series(actor,saved),{code:'dub_invalid_input'});
+  assert.equal((await repo.list(actor,{series:'series',limit:1})).nextCursor,b.id);
+  assert.equal((await repo.list(actor,{series:'series',cursor:b.id})).items[0].id,p.id);
+  assert.equal((await repo.list(actor,{series:'-'})).items[0].id,c.id);
+  assert.deepEqual(await service.voiceHistory(other),[]);
+  assert.deepEqual(await service.voiceHistory(actor),[{project:p.id,title:'A',speaker:'s',name:'N',language:'th',voice:'v',count:2}]);
+  await repo.mutate(actor,p.id,1,project=>{project.cues=[];});
+  assert.deepEqual(await service.voiceHistory(actor),[]);
+});
+
+test('oversized media uploads return 413 for declared and streamed sizes', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dub-limit-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const server = createServer(async (req, res) => {
+    try {
+      await boundedCopy(req, path.join(dir, 'media'), 4);
+      res.end('ok');
+    } catch (error) {
+      res.writeHead(error.statusCode || 500).end(error.code);
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  for (const body of ['abcde', (async function* () { yield 'abc'; yield 'de'; })()]) {
+    const response = await fetch(url, { method: 'PUT', body, duplex: 'half' });
+    assert.equal(response.status, 413);
+    assert.equal(await response.text(), 'dub_file_too_large');
+  }
+});
 
 async function compareFrame(t,root,video,png) {
   const frame=path.join(root,'check.png');

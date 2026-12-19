@@ -55,6 +55,7 @@
   "ready": "Selected",
   "stale": "Line changed · review take",
   "generating": "Generating take…",
+  "waitingForTurn": "Waiting to generate…",
   "awaiting": "Generation submitted",
   "failed": "Action failed",
   "takes": "Takes ({{count}})",

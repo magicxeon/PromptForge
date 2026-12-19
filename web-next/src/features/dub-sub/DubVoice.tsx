@@ -1,5 +1,6 @@
 import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { voiceApi } from "../../../../web/src/features/voice-studio/api/voiceStudioApi";
@@ -9,6 +10,7 @@ import type {
   VoiceTake,
 } from "../../../../web/src/features/voice-studio/schemas/voiceStudioSchemas";
 import {
+  apiMediaBlob,
   getIdentitySnapshot,
   ProcessingSpinner,
   pollingPolicy,
@@ -22,7 +24,7 @@ import config from "./dubbing-voice-config.json";
 import { createSpeechRequest } from "./speechRequest";
 import { useWorkspaceCredits } from "../../lib/workspaceConfig";
 import type { CueDelivery } from "./projectApi";
-import { bufferedTiming, takePlacement } from "../../../../server/domain/dub-sub/takePlacement.js";
+import { bufferedTiming, fitsSpeechTail, takePlacement } from "../../../../server/domain/dub-sub/takePlacement.js";
 
 type Binding = {
   documentId: string;
@@ -195,7 +197,9 @@ function VoiceInspector({
       );
     },
   });
-  const active =
+  const uncertain = operation.data?.status === "reconciliation_required" &&
+    ["speech_dub_timeout", "speech_dub_unconfirmed"].includes(operation.data.errorCode ?? "");
+  const active = !uncertain &&
     !!operationId &&
     (!operation.data ||
       !["succeeded", "failed", "quoted"].includes(operation.data.status));
@@ -214,6 +218,8 @@ function VoiceInspector({
     enabled: !!row,
   });
   const [audition, setAudition] = useState("");
+  const [expandedTakeId, setExpandedTakeId] = useState<string | null>(null);
+  const takeActionsId = useId();
   const media = usePrivateImage(audition || undefined);
   const newest = operation.data?.take;
   const items = [...(takes.data?.items || [])];
@@ -238,6 +244,17 @@ function VoiceInspector({
   async function remember(next: Binding) {
     setLocalBinding(next);
     await onBind(next);
+  }
+  async function downloadTake(take: VoiceTake) {
+    const { epoch } = getIdentitySnapshot();
+    const audio = await apiMediaBlob(take.audioUrl);
+    assertIdentityEpoch(epoch);
+    const url = URL.createObjectURL(audio);
+    const link = window.document.createElement("a");
+    link.href = url;
+    link.download = `dub-${language}-${cueStartMs}ms-take-${take.takeNumber ?? take.id}.wav`;
+    link.click();
+    window.setTimeout(URL.revokeObjectURL.bind(URL, url), 1000);
   }
   async function prepareTake() {
     if (creditsEnabled === undefined || !model || !available || !text.trim() || active || invalidDuration) return;
@@ -416,13 +433,16 @@ function VoiceInspector({
           <button
             type="button"
             disabled={creditsEnabled === undefined || !text.trim() || !available || invalidDuration}
-            onClick={() => void run(prepareTake)}
+            onClick={() => uncertain
+              ? confirmation.ask({action:t("generateTake"), message:t("confirmNewTake"), proceed:()=>void run(prepareTake)})
+              : void run(prepareTake)}
           >
             {t(creditsEnabled ? "quote" : "generateTake")}
           </button>
         )}
         {!voices.length && <p>{t("unavailable")}</p>}
       </fieldset>
+      {uncertain && <p role="alert">{t(operation.data?.errorCode === "speech_dub_timeout" ? "takeTimeout" : "takeUnknown")}</p>}
       {missingRequestId && b && <div>
         <p role="status">{t("requestMissing")}</p>
         {canRetry && <button disabled={busy} onClick={() => void run(async () => {
@@ -456,102 +476,123 @@ function VoiceInspector({
           startMs:cueStartMs,endMs:cueStartMs+targetMs,
           offsetMs:item.inputSnapshot.boundaryTimingOnly && !item.inputSnapshot.speechWindows && usedTakeId!==item.id ? 0 : cueOffsetMs
         },item.durationMs,projectDurationMs);
-        const withinTail = !!item.inputSnapshot.speechTailMs && placement && placement.start >= 0 &&
-          item.durationMs <= Math.min(Number(item.inputSnapshot.targetDurationMs),speechHorizon ?? 0);
+        const withinTail = placement && fitsSpeechTail(placement,item.inputSnapshot,speechHorizon);
+        const selected = usedTakeId === item.id;
+        const expanded = expandedTakeId === item.id;
+        const actionsId = `${takeActionsId}-${item.id}`;
         return (
-        <div key={item.id} className="dub-take">
-          <span>
-            {item.takeNumber && <strong>{t("takeNumber",{number:item.takeNumber})} · </strong>}
-            {item.inputSnapshot.characterName} ·{" "}
-            {t("duration", { seconds: (item.durationMs / 1000).toFixed(1) })}
-          </span>
-          {placement && !placement.fits && !withinTail && (
-            <span>
-              {placement.start < 0 ? t("dub:errors.dub_take_exceeds_window") : t("overrun", {
-                seconds: ((item.durationMs - placement.availableMs) / 1000).toFixed(2),
-              })}
+          <div key={item.id} className="dub-take" data-selected={selected}>
+            <span className="dub-take-name">
+              {item.takeNumber && <strong>{t("takeNumber",{number:item.takeNumber})} · </strong>}
+              {item.inputSnapshot.characterName} ·{" "}
+              {t("duration", { seconds: (item.durationMs / 1000).toFixed(1) })}
             </span>
-          )}
-          {item.rhythmReview?.status === "review" && <span>
-            {item.rhythmReview.reasons.map(reason=>t("dub:errors.dub_take_rhythm_"+reason)).join(" · ")}
-          </span>}
-          <button
-            type="button"
-            onClick={() =>
-              onAudition ? onAudition(item) : setAudition(item.audioUrl)
-            }
-          >
-            {t("listen")}
-          </button>
-          {usedTakeId===item.id && internalPausesAccepted && <span role="status">{t("dub:boundaryTimingApplied")}</span>}
-          <button
-            type="button"
-            disabled={busy || !b || usedTakeId===item.id || (placement && !placement.fits ? placement.start<0 || !onUseBoundaries : false)}
-            onClick={() => {
-              if (placement && !placement.fits && onUseBoundaries) {
-                if (withinTail) { void run(()=>onUseBoundaries(item.id)); return; }
-                const excess = item.durationMs - placement.availableMs;
-                confirmation.ask({
-                  action:t("use"),
-                  message:t("confirmOverrun",{seconds:Number((excess/1000).toFixed(3))}),
-                  proceed:()=>void run(()=>onUseBoundaries(item.id,excess)),
-                });
-                return;
-              }
-              void run(async () => {
-                if (item.inputSnapshot.boundaryTimingOnly && onUseBoundaries) {
-                  await onUseBoundaries(item.id);
-                  return;
+            {placement && !placement.fits && !withinTail && (
+              <span className="dub-take-warning">
+                {placement.start < 0 ? t("dub:errors.dub_take_exceeds_window") : t("overrun", {
+                  seconds: ((item.durationMs - placement.availableMs) / 1000).toFixed(2),
+                })}
+              </span>
+            )}
+            {item.rhythmReview?.status === "review" && <span className="dub-take-warning">
+              {item.rhythmReview.reasons.map(reason=>t("dub:errors.dub_take_rhythm_"+reason)).join(" · ")}
+            </span>}
+            {selected && internalPausesAccepted && <span role="status">{t("dub:boundaryTimingApplied")}</span>}
+            <div className="dub-take-actions">
+              <button
+                type="button"
+                onClick={() =>
+                  onAudition ? onAudition(item) : setAudition(item.audioUrl)
                 }
-                const current = await voiceApi.document(b!.documentId);
-                const next = await voiceApi.select(
-                  current.id,
-                  b!.rowId,
-                  item.id,
-                  current.revision,
-                );
-                client.setQueryData(documentKey, next);
-                await onUse({
-                  id: item.id,
-                  durationMs: item.durationMs,
-                  audioUrl: item.audioUrl,
-                });
-              });
-            }}
-          >
-            {t(usedTakeId === item.id ? "selected" : "use")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !!item.savedAt}
-            onClick={() =>
-              void run(async () => {
-                await voiceApi.saveTake(item.id);
-                await takes.refetch();
-              })
-            }
-          >
-            {t(item.savedAt ? "saved" : "save")}
-          </button>
-          <button type="button" disabled={busy || row?.selectedTakeId===item.id || usedTakeId===item.id}
-            title={t(row?.selectedTakeId===item.id || usedTakeId===item.id ? "deleteInUse" : "deleteTake")}
-            onClick={()=>confirmation.ask({
-              action:t("deleteTake"), destructive:true,
-              message:t("deleteConfirm",{name:item.inputSnapshot.characterName,seconds:(item.durationMs/1000).toFixed(1)}),
-              proceed:()=>void run(async()=>{
-                try { await voiceApi.deleteTake(item.id); }
-                catch (e) {
-                  if ((e as {code?:string}).code==="voice_take_in_use") {setError(t("deleteInUse"));return;}
-                  throw e;
+              >
+                {t("listen")}
+              </button>
+              <button
+                type="button"
+                className={selected ? "dub-take-current" : "dub-take-use"}
+                disabled={busy || !b || selected || (placement && !placement.fits ? placement.start<0 || !onUseBoundaries : false)}
+                onClick={() => {
+                  if (placement && !placement.fits && onUseBoundaries) {
+                    if (withinTail) { void run(()=>onUseBoundaries(item.id)); return; }
+                    const excess = item.durationMs - placement.availableMs;
+                    confirmation.ask({
+                      action:t("use"),
+                      message:t("confirmOverrun",{seconds:Number((excess/1000).toFixed(3))}),
+                      proceed:()=>void run(()=>onUseBoundaries(item.id,excess)),
+                    });
+                    return;
+                  }
+                  void run(async () => {
+                    if (item.inputSnapshot.boundaryTimingOnly && onUseBoundaries) {
+                      await onUseBoundaries(item.id);
+                      return;
+                    }
+                    const current = await voiceApi.document(b!.documentId);
+                    const next = await voiceApi.select(
+                      current.id,
+                      b!.rowId,
+                      item.id,
+                      current.revision,
+                    );
+                    client.setQueryData(documentKey, next);
+                    await onUse({
+                      id: item.id,
+                      durationMs: item.durationMs,
+                      audioUrl: item.audioUrl,
+                    });
+                  });
+                }}
+              >
+                {t(selected ? "selected" : "use")}
+              </button>
+              <button
+                type="button"
+                className="dub-take-more"
+                aria-expanded={expanded}
+                aria-controls={actionsId}
+                onClick={() => setExpandedTakeId(expanded ? null : item.id)}
+              >
+                {t("takeActions")} <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="dub-take-secondary" id={actionsId} hidden={!expanded}>
+              <button type="button" disabled={busy} onClick={() => void run(() => downloadTake(item))}>
+                {t("downloadTake")}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !!item.savedAt}
+                onClick={() =>
+                  void run(async () => {
+                    await voiceApi.saveTake(item.id);
+                    await takes.refetch();
+                  })
                 }
-                if (audition===item.audioUrl) setAudition("");
-                onTakeDeleted?.(item.id);
-                if (newest?.id===item.id) client.setQueryData([...prefix,"operation",operationId],{...operation.data,take:null});
-                await takes.refetch();
-              }),
-            })}>{t("deleteTake")}</button>
-        </div>
-      );})}
+              >
+                {t(item.savedAt ? "saved" : "save")}
+              </button>
+              <button type="button" className="dub-take-delete" disabled={busy || row?.selectedTakeId===item.id || selected}
+                title={t(row?.selectedTakeId===item.id || usedTakeId===item.id ? "deleteInUse" : "deleteTake")}
+                onClick={()=>confirmation.ask({
+                  action:t("deleteTake"), destructive:true,
+                  message:t("deleteConfirm",{name:item.inputSnapshot.characterName,seconds:(item.durationMs/1000).toFixed(1)}),
+                  proceed:()=>void run(async()=>{
+                    try { await voiceApi.deleteTake(item.id); }
+                    catch (e) {
+                      if ((e as {code?:string}).code==="voice_take_in_use") {setError(t("deleteInUse"));return;}
+                      throw e;
+                    }
+                    if (audition===item.audioUrl) setAudition("");
+                    setExpandedTakeId(current => current === item.id ? null : current);
+                    onTakeDeleted?.(item.id);
+                    if (newest?.id===item.id) client.setQueryData([...prefix,"operation",operationId],{...operation.data,take:null});
+                    await takes.refetch();
+                  }),
+                })}>{t("deleteTake")}</button>
+            </div>
+          </div>
+        );
+      })}
       {media.url && <TakePlayback src={media.url} />}
     </section>
   );

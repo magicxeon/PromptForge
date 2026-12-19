@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { AssignProject, SeriesBar, Order, moveItem, useSeries } from "./Series";
 import { MoreHorizontal } from "lucide-react";
 import { listRecentVideoTasks } from "../../../../web/src/features/generation/api/videoGenerationApi";
 import { Dialog } from "./Dialog";
@@ -112,9 +113,12 @@ export function Projects() {
   const geminiAvailable = actor?.role === "admin" && auth?.authMode === "development_bypass" && auth.development?.liveGeneration;
   const [listening, setListening] = useState<{ projectId: string; requestId: string } | null>(null);
   const [archived, setArchived] = useState(false);
+  const store = useSeries();
+  const [series,setSeries] = useState("");
+  const [assign,setAssign] = useState<{id:string;name:string}|null>(null);
   const projects = useInfiniteQuery({
-    queryKey: ["dub-projects", identityScope, archived],
-    queryFn: ({ pageParam }) => projectsApi.list(pageParam, archived),
+    queryKey: ["dub-projects", identityScope, archived,series],
+    queryFn: ({ pageParam }) => projectsApi.list(pageParam, archived,series),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (p) => p.nextCursor || undefined,
     refetchInterval: (q) =>
@@ -162,7 +166,8 @@ export function Projects() {
           });
       const id = project.id;
       pendingProject.current = id;
-      if (!useLibrary && file) project = await projectsApi.upload(id, file, abort.signal);
+      if (!useLibrary && file && !project.mediaUrl)
+        project = await projectsApi.upload(id, file, abort.signal);
       await client.invalidateQueries({
         queryKey: ["dub-projects", identityScope],
       });
@@ -222,6 +227,8 @@ export function Projects() {
           {t("create")}
         </button>
       </header>
+      <SeriesBar store={store} value={series} select={setSeries} projects />
+      {assign && <AssignProject store={store} id={assign.id} title={assign.name} close={()=>setAssign(null)}/>}
       {deleting && (
         <Dialog label={t("deleteProject")} onClose={() => {
           if (!busy) {
@@ -247,6 +254,7 @@ export function Projects() {
                 await projectsApi.remove(deleting.id, deleting.revision);
                 client.removeQueries({ queryKey: ["dub-project", identityScope, deleting.id] });
                 client.removeQueries({ queryKey: ["dub-peaks", identityScope, deleting.id] });
+                await client.invalidateQueries({queryKey:["dub-series",identityScope]});
                 await client.invalidateQueries({ queryKey: ["dub-projects", identityScope] });
                 setDeleting(null);
                 requestAnimationFrame(() => createButton.current?.focus());
@@ -442,6 +450,12 @@ export function Projects() {
                     accept="video/mp4,video/webm,.mp4,.mov,.webm,.mkv"
                     onChange={(e) => {
                       const f = e.target.files?.[0] || null;
+                      if (f && f.size > 512 * 1024 * 1024) {
+                        e.target.value = "";
+                        setFile(null);
+                        setError("dub_file_too_large");
+                        return;
+                      }
                       setFile(f);
                       setError("");
                       if (!name && f) setName(f.name.replace(/\.[^.]+$/, ""));
@@ -496,7 +510,10 @@ export function Projects() {
         <div className={grid ? "dub-projects grid" : "dub-projects"}>
           {projects.data.pages
             .flatMap((p) => p.items)
-            .map((p) => {
+            .map((p,position,visible) => {
+              const group = store.groups.find(g=>g.projects.some(ep=>ep.id===p.id));
+              const index = group?.projects.findIndex(ep=>ep.id===p.id) ?? -1;
+              const episode = group?.projects[index]?.episode;
               const operation =
                 p.operations?.find((o) => o.status === "running") ??
                 p.operations?.at(-1);
@@ -509,6 +526,12 @@ export function Projects() {
                     <img loading="lazy" src={p.posterUrl} alt="" />
                   )}
                   <div>
+                    {group && <div className="series-badge">{group.name} · {episode ? "EP"+episode : t("series.special")}
+                      {group.name===series && <Order index={position} total={visible.length} label={p.name} disabled={store.busy || projects.isFetching} move={to=>store.edit(gs=>{
+                        const destination=group.projects.findIndex(ep=>ep.id===visible[to].id);
+                        if(destination>=0)moveItem(gs.find(g=>g.name===series)!.projects,index,destination);
+                      })}/>}
+                    </div>}
                     {p.deletionPending ? <strong>{p.name}</strong> : <Link to={"projects/" + p.id}>{p.name}</Link>}
                     <small>
                       {timeLabel(p.durationMs || 0)} ·{" "}
@@ -554,6 +577,7 @@ export function Projects() {
                         actionsTrigger.current?.focus();
                       }
                     }}>
+                    {!!store.groups.length && !p.deletionPending && <button type="button" onClick={()=>setAssign(p)}>{t("series.assign")}</button>}
                     <button
                       disabled={p.deletionPending}
                       onClick={() => {

@@ -1,3 +1,4 @@
+import { CastLink, SeriesError, useSeries } from "./Series";
 import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,12 +40,18 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
 }) {
   const { t } = useTranslation("dub");
   const { identityScope } = useActor();
+  const series=useSeries(true);
+  const group=series.groups.find(g=>g.projects.some(p=>p.id===project.id));
+  const rank=(row:Row)=>{
+    const link=group?.projects.find(p=>p.id===project.id)?.links.find(l=>l.speaker===row.speaker);
+    return link && group ? group.cast.findIndex(c=>c.name===link.character) : Infinity;
+  };
   const client = useQueryClient();
   const choices = useQuery({ queryKey: ["dub-speaker-choices", identityScope, language], queryFn: () => loadDubbingChoices(language) });
   const [rows, setRows] = useState(() => speakerRows(project));
   const [editing, setEditing] = useState("");
   const [voiceFilters, setVoiceFilters] = useVoiceFilters();
-  const [sample, setSample] = useState<{speaker:string;url:string} | null>(null);
+  const [sample, setSample] = useState<{speaker:string;url:string;preview?:string} | null>(null);
   const [originalSpeaker, setOriginalSpeaker] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,7 +169,8 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
         if (e.currentTarget.currentTime >= until.current) e.currentTarget.pause();
       }} />
       <VoiceFilters compact value={voiceFilters} change={setVoiceFilters} />
-      {rows.map(row => {
+      {series.error && <SeriesError store={series}/>}
+      {rows.slice().sort((a,b)=>rank(a)-rank(b)).map(row => {
         const assigned = choices.data?.characters.find(c => c.id === project.characterMappings[language]?.[row.speaker]);
         const id = row.voice ?? assigned?.voiceId ?? project.characterMappings[language]?.[row.speaker] ?? "";
         const voice = choices.data?.voices.find(v => v.id === id);
@@ -172,14 +180,24 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
           <label>{t("casting.voice")}<select aria-label={t("casting.voice")} id={"dub-preset-" + row.speaker} value={id} onChange={e => {setSample(null);change(row.speaker, { voice: e.target.value });}}>
             <option value="">{t("casting.unassigned")}</option>
             {id && !voice && <option value={id} disabled>{assigned?.name || t("casting.unavailable")}</option>}
-            {choices.data?.voices.filter(v => v.id === id || matchesVoice(v, voiceFilters)).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+            {choices.data?.voices.filter(v => v.id === id || matchesVoice(v, voiceFilters)).sort((a,b)=>{
+              const order=(key:string)=>{const n=group?.voices.indexOf(key)??-1;return n<0?Infinity:n;};
+              return order(a.id)-order(b.id);
+            }).map(v => <option key={v.id} value={v.id}>{group?.voices.includes(v.id)?"★ ":""}{v.name}</option>)}</select></label>
           <div className="dub-cast-actions">
             <button disabled={!project.mediaUrl} onClick={() => listen(row)}>{t(originalSpeaker === row.speaker ? "casting.stop" : "casting.original")}</button>
             <button disabled={!voice?.audioUrl} onClick={() => {
               original.current?.pause();
-              setSample(sample?.speaker === row.speaker || !voice?.audioUrl ? null : {speaker:row.speaker,url:voice.audioUrl});
-            }}>{t(sample?.speaker === row.speaker ? "casting.stop" : "casting.listen")}</button>
+              setSample((sample?.speaker === row.speaker && !sample.preview) || !voice?.audioUrl ? null : {speaker:row.speaker,url:voice.audioUrl});
+            }}>{t(sample?.speaker === row.speaker && !sample.preview ? "casting.stop" : "casting.listen")}</button>
           </div>
+          <CastLink store={series} project={project.id} speaker={row.speaker} name={row.name} voices={choices.data?.voices??[]} language={language} current={id} choose={voice=>{setSample(null);change(row.speaker,{voice});}}
+            playing={sample?.speaker===row.speaker?sample.preview:undefined}
+            preview={key=>{
+              original.current?.pause();
+              const url=choices.data?.voices.find(v=>v.id===key)?.audioUrl;
+              setSample(!url || (sample?.speaker===row.speaker && sample.preview===key)?null:{speaker:row.speaker,url,preview:key});
+            }}/>
           <details><summary>{t("casting.details")}</summary><div className="dub-cast-fields">
             <label>{t("casting.name")}<input maxLength={120} value={row.name} onChange={e => change(row.speaker, { name: e.target.value })} /></label>
             <label>{t("casting.gender")}<select value={row.gender} onChange={e => change(row.speaker, { gender: e.target.value })}>

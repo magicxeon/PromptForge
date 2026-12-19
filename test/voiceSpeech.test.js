@@ -81,6 +81,10 @@ test('Seed multilingual script keeps dialogue separate from direction and sends 
     requests.push(JSON.parse(request.body)); return Response.json({audio:wav().toString('base64')});
   }});
   const privateVoice = Buffer.from('synthetic reference');
+  const timeout = new SeedSpeechProvider({apiKey:'fixture',fetchImpl:async()=>{
+    throw new DOMException('timeout','TimeoutError');
+  }});
+  await assert.rejects(timeout.generate(compiled.snapshot,model,1024,'fixture',privateVoice),{code:'speech_provider_timeout'});
   await provider.generate(compiled.snapshot,model,1024,'fixture',privateVoice);
   const [payload]=requests;
   assert.equal(payload.model,'seed-audio-1.0-multilingual');
@@ -127,6 +131,16 @@ test('two distinct dub rows can be admitted while duplicate rows and overflow le
   const oldFailure = { id:'old-failure', ownerUserId:actorContext.userId, operation:'speech', model,
     snapshot:a.snapshot, billingMode:'unmetered', status:'reconciliation_required', errorCode:'speech_provider_http_500' };
   await repository.mutate(records => records.push(oldFailure));
+  const legacy = {...oldFailure,id:'legacy', requestId:'request-old',errorCode:'speech_failed',
+    requestHash:(await repository.get(a.quoteId,actorContext.userId)).requestHash,
+    createdAt:'2026-12-18T09:29:41.406Z',updatedAt:'2026-12-18T09:31:41.632Z'};
+  await repository.mutate(records => records.push(legacy,{...legacy,id:'timeout',requestId:'request-timeout',errorCode:'speech_provider_timeout'}));
+  assert.equal((await service.generate({...a,requestId:legacy.requestId})).errorCode,'speech_dub_unconfirmed');
+  assert.equal((await service.read({actorContext,id:'timeout'})).errorCode,'speech_dub_timeout');
+  assert.equal((await repository.get('legacy',actorContext.userId)).status,'reconciliation_required');
+  assert.equal(service.publicRecord({...legacy,reservationId:'hold'}).errorCode,'speech_failed');
+  assert.equal(service.publicRecord({...legacy,providerResponseId:'response'}).errorCode,'speech_failed');
+  assert.deepEqual(admitted,[]);
   await service.generate(a);
   const recovered = await service.read({actorContext,id:oldFailure.id});
   assert.equal(recovered.status,'failed');

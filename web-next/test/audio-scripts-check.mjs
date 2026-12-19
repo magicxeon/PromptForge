@@ -29,7 +29,7 @@ try {
   for (const width of [390, 820, 1440]) {
     const paid = width === 820;
     const errors = [], generated = [], history = {};
-    let doc, resumedTake;
+    let doc, resumedTake, holdGeneration;
     const page = await browser.newPage({ viewport: {width, height: 850} });
     page.setDefaultTimeout(8500);
     page.on("pageerror", e => errors.push(e.message));
@@ -47,7 +47,7 @@ try {
       for (let i = 44; i < pcm.length; i += 2) pcm.writeInt16LE(number * 500, i);
       return route.fulfill({body:pcm, contentType:"audio/wav"});
     });
-    await page.route("**/api/**", route => {
+    await page.route("**/api/**", async route => {
       const url = new URL(route.request().url()), path = url.pathname;
       if (!path.startsWith("/api/")) return route.continue();
       const json = value => route.fulfill({json:value});
@@ -102,6 +102,7 @@ try {
           audioUrl:"/outputs/voice-studio/"+n+".wav",durationMs:100,displayTitle:"Line",tags:[],
           metadataRevision:1,savedAt:null,createdAt:now,takeNumber:n};
         (history[id] ||= []).push(take);
+        if (holdGeneration?.rowId === id) await holdGeneration.gate;
         return json({id:body.quoteId,status:"succeeded",take});
       }
       return json({items:[]});
@@ -186,6 +187,22 @@ try {
     await button("Generate missing takes (1)").click();
     await page.getByText("3 of 3 lines ready").waitFor();
     assert.deepEqual(generated,["third","first","second"]);
+    const slowRow = doc.rows[0].id;
+    const queuedRow = doc.rows[1].id;
+    const {promise:gate,resolve:releaseGeneration} = Promise.withResolvers();
+    holdGeneration = {rowId:slowRow,gate};
+    await button("Generate take",line(1)).click(); await confirm();
+    await line(1).getByText("Generating take…",{exact:true}).waitFor();
+    const otherText = line(2).getByLabel("Spoken text");
+    await otherText.fill("Another line being edited");
+    await button("Generate take",line(2)).click();
+    await line(2).getByText("Waiting to generate…",{exact:true}).waitFor();
+    releaseGeneration();
+    await confirm();
+    await page.getByText("3 of 3 lines ready").waitFor();
+    assert.deepEqual(generated.slice(-2),[slowRow,queuedRow]);
+    assert.equal(doc.rows[1].text,"Another line being edited");
+    assert.equal(history[queuedRow].at(-1).inputSnapshot.text,doc.rows[1].text);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1));
     assert.deepEqual(errors,[]);
     await page.close();

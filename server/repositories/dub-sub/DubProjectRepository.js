@@ -68,15 +68,34 @@ export class DubProjectRepository {
     return project;
   }
 
+  activeRecords(actor) {
+    return readJsonFile(this.file(actor), []).then(rows => rows.filter(p => !p.deletionPending));
+  }
+
+  series(actor, update) {
+    const file = path.join(this.actorDirectory(actor), "series.json");
+    const initial = {version:0, groups:[]};
+    return update ? mutateJsonFile(file, initial, update) : readJsonFile(file, initial);
+  }
+
   async list(actor, query = {}) {
     const all = await readJsonFile(this.file(actor), []);
-    const projects = all.filter(
+    let projects = all.filter(
       (project) => !project.archived || query.archived === "true",
     );
     projects.sort(
       (a, b) =>
         b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
     );
+    if (query.series) {
+      const {groups} = await this.series(actor);
+      const group = groups.find(g => g.name === query.series);
+      const ids = new Set(groups.flatMap(g => g.projects.map(p => p.id)));
+      const byId = new Map(projects.map(p => [p.id,p]));
+      projects = query.series === "-"
+        ? projects.filter(p => !ids.has(p.id))
+        : (group?.projects || []).map(p => byId.get(p.id)).filter(Boolean);
+    }
     const start = query.cursor
       ? projects.findIndex((item) => item.id === query.cursor) + 1
       : 0;

@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createWriteStream, promises as fs } from "node:fs";
 import path from "node:path";
-import { Transform } from "node:stream";
+import { Readable, Transform } from "node:stream";
+import { IncomingMessage } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { VideoMediaProbeService } from "../assets/VideoMediaProbeService.js";
 import { dubError } from "../../repositories/dub-sub/DubProjectRepository.js";
@@ -45,7 +46,15 @@ export async function boundedCopy(stream, dest, maxBytes, verify) {
       next(size > maxBytes ? dubError("dub_file_too_large", 413) : null, chunk);
     },
   });
-  await pipeline(stream, guard, createWriteStream(dest, { flags: "wx" }));
+  if (stream instanceof IncomingMessage) {
+    // Keep the request socket writable so the route can return the upload error.
+    if (Number(stream.headers["content-length"]) > maxBytes)
+      throw dubError("dub_file_too_large", 413);
+    const body = Readable.from(stream.iterator({ destroyOnReturn: false }), { objectMode: false });
+    await pipeline(body, guard, createWriteStream(dest, { flags: "wx" }));
+  } else {
+    await pipeline(stream, guard, createWriteStream(dest, { flags: "wx" }));
+  }
   await verify?.();
 }
 

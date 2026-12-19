@@ -25,13 +25,60 @@
   min-width: 0;
 }
 .dub-take {
+  gap: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid #dbe5df;
+  border-radius: 0.65rem;
+  background: #fff;
+}
+.dub-take[data-selected="true"] {
+  border-color: #a5c8b6;
+  background: #f3f8f5;
+}
+.dub-take-name {
+  overflow-wrap: anywhere;
+}
+.dub-take-warning {
+  padding-inline-start: 0.5rem;
+  border-inline-start: 2px solid #bc9350;
+  color: #674b22;
+  font-size: 0.9em;
+}
+.dub-take-actions,
+.dub-take-secondary:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
-  padding-block: 0.6rem;
-  border-top: 1px solid #dbe1dc;
+  align-items: center;
+  gap: 0.4rem;
 }
-.dub-take span {
-  flex-basis: 100%;
+.dub-take-secondary {
+  border-top: 1px solid #dbe5df;
+  padding-top: 0.45rem;
+}
+.dub-studio .dub-take-use {
+  background: #e7f2eb;
+  border-color: #a5c8b6;
+  color: #214c39;
+  font-weight: 600;
+}
+.dub-studio .dub-take-current:disabled {
+  background: #e7f2eb;
+  color: #214c39;
+  opacity: 1;
+}
+.dub-studio .dub-take-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+  border-color: transparent;
+  background: transparent;
+}
+.dub-take-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.dub-studio .dub-take-delete {
+  color: #9a3026;
 }
 .dub-voice .dub-performance-settings {
   background: #eff6f2;

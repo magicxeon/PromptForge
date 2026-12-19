@@ -21,6 +21,10 @@ export function bufferedTiming(windows, targetMs, horizonMs) {
 export function canExportTake(placement) {
   return placement.start >= 0 && placement.end > placement.start && placement.end <= placement.projectEnd;
 }
+export function fitsSpeechTail(placement, input, horizonMs) {
+  return !!input?.speechTailMs && canExportTake(placement) &&
+    placement.end - placement.start <= Math.min(Number(input.targetDurationMs), horizonMs ?? 0);
+}
 export function takePlacement(cue, durationMs, projectDurationMs = cue.endMs) {
   const start = cue.startMs + (cue.offsetMs ?? 0);
   const availableMs = Math.max(0, Math.min(cue.endMs,projectDurationMs) - start);

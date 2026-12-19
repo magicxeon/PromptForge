@@ -39,12 +39,15 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
     }
     return result;
   }});
-  const [busy,setBusy] = useState(false);
+  const [runningKeys,setRunningKeys] = useState<ReadonlySet<string>>(new Set());
+  const [generationKeys,setGenerationKeys] = useState<ReadonlySet<string>>(new Set());
   const [activeRowId,setActive] = useState<string|null>(null);
   const [errors,setErrors] = useState<Record<string,string>>({});
   const [confirmation,setConfirmation] = useState<Batch|null>(null);
   const [playing,setPlaying] = useState<string|null>(null);
-  const mounted = useRef(false), locked = useRef(false), player = useRef<HTMLAudioElement|null>(null);
+  const mounted = useRef(false), locked = useRef(new Set<string>()), player = useRef<HTMLAudioElement|null>(null);
+  const generationQueue = useRef(Promise.resolve());
+  const confirmationAnswer = useRef<((approved:boolean)=>void)|null>(null);
   const mediaUrl = useRef(""), playbackId = useRef(0);
   const sampleRequest = useRef<{key:string; controller:AbortController} | null>(null);
   const stop = useCallback(() => {
@@ -61,7 +64,7 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
   },[stop]);
   useEffect(()=>{
     mounted.current=true;
-    return ()=>{mounted.current=false;stop();};
+    return ()=>{mounted.current=false;confirmationAnswer.current?.(false);stop();};
   },[doc.id,identityScope]);
   const current = () => mounted.current && epoch === getIdentitySnapshot().epoch;
   const guard = () => {if (!current()) throw Error("cancelled");};
@@ -80,14 +83,19 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
     setErrors(prev=>({...prev,[rowId]:translated}));
   }
   function notice(text:string) {return Object.assign(new Error(text),{name:"ScriptNotice"});}
-  async function run(key:string,work:()=>Promise<void>) {
-    if (locked.current) return;
-    locked.current=true;setBusy(true);
+  async function run(key:string,work:()=>Promise<void>, generation = false) {
+    if (locked.current.has(key) || locked.current.has("_") || (key==="_" && locked.current.size)) return;
+    locked.current.add(key);
+    setRunningKeys(new Set(locked.current));
+    if (generation) setGenerationKeys(prev=>new Set(prev).add(key));
     setErrors(prev=>({...prev,[key]:"",_:""}));
     try {await work();} catch(err) {report(key,err);}
     finally {
-      locked.current=false;
-      if (current()) {setBusy(false);setActive(null);}
+      locked.current.delete(key);
+      if (current()) {
+        setRunningKeys(new Set(locked.current));
+        if (generation) setGenerationKeys(prev=>new Set([...prev].filter(id=>id!==key)));
+      }
     }
   }
   async function submit(entry:Entry,saved:VoiceDocument) {
@@ -142,6 +150,7 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
     let refreshDocument = batch.entries.some(entry=>entry.recover);
     for (const {entry,take} of completed) {
       guard();
+      saved=await persist();guard();
       const row=saved.rows.find(r=>r.id===entry.rowId);
       const inputRevision = take.inputSnapshot.documentRevision ?? entry.receipt.revision;
       if (row && (!row.selectedTakeId || !row.selectedTakeCurrent) && inputRevision===batch.doc.revision) {
@@ -166,8 +175,13 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
     refresh();
   }
   async function generate(rowId?:string) {
-    if (confirmation || creditsEnabled===undefined) return;
+    if (creditsEnabled===undefined) return;
     await run(rowId || "_", async()=>{
+      const previous=generationQueue.current;
+      let release!:()=>void;
+      generationQueue.current=new Promise<void>(resolve=>{release=resolve;});
+      try {
+      await previous;guard();
       const saved=await persist();guard();
       const outstanding=receipts();
       const rows=saved.rows.filter(row=>row.enabled && (rowId ? row.id===rowId : !row.selectedTakeId || !row.selectedTakeCurrent || row.activeOperationId || outstanding[row.id]));
@@ -193,14 +207,26 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
         batch.entries.push(entry);
       }
       guard();
-      if (creditsEnabled && batch.entries.some(e=>!e.recover)) setConfirmation(batch);
-      else await execute(batch);
-    });
+      if (creditsEnabled && batch.entries.some(e=>!e.recover)) {
+        const approved=await new Promise<boolean>(resolve=>{
+          confirmationAnswer.current=resolve;
+          setConfirmation(batch);
+        });
+        if (!approved) return;
+        guard();
+      }
+      await execute(batch);
+      } finally {
+        if (current()) setActive(null);
+        release();
+      }
+    },true);
   }
-  async function confirmGeneration() {
-    if (!confirmation) return;
-    const batch=confirmation;
-    await run("_",async()=>{setConfirmation(null);await execute(batch);});
+  function answerConfirmation(approved:boolean) {
+    const answer=confirmationAnswer.current;
+    confirmationAnswer.current=null;
+    setConfirmation(null);
+    answer?.(approved);
   }
   async function select(rowId:string,takeId:string) {
     await run(rowId,async()=>{
@@ -265,12 +291,29 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
       const blob=await audio(rowId);guard();
       const url=URL.createObjectURL(blob);
       const a=window.document.createElement("a");
-      const suffix=rowId ? "-"+(doc.rows.findIndex(row=>row.id===rowId)+1) : "";
-      a.href=url;a.download=(doc.title.replace(/[<>:"/\\|?*]/g,"_") || "audio")+suffix+".wav";
+      let filename = doc.title.replace(/[<>:"/\\|?*]/g, "_") || "audio";
+      if (rowId) {
+        const index = doc.rows.findIndex(row => row.id === rowId);
+        const wording = (doc.rows[index]?.text ?? "")
+          .replace(/\s+/gu, " ")
+          .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+          .trim();
+        const characters = new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(wording);
+        let excerpt = "";
+        let count = 0;
+        for (const {segment} of characters) {
+          if (count++ === 20) break;
+          excerpt += segment;
+        }
+        excerpt = excerpt.replace(/[. ]+$/u, "");
+        filename += "-" + (index + 1) + (excerpt ? "-" + excerpt : "");
+      }
+      a.href = url;
+      a.download = filename + ".wav";
       a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     });
   }
-  return {busy,activeRowId,errors:history.error && !errors._ ? {...errors,_:t("takes")} : errors,takes:history.data ?? {},
-    generate,confirmGeneration,cancelConfirmation:()=>setConfirmation(null),pendingCredits:confirmation?.credits ?? null,
+  return {busy:runningKeys.size>0, wholeBusy:runningKeys.has("_"), runningKeys,generationKeys,activeRowId,errors:history.error && !errors._ ? {...errors,_:t("takes")} : errors,takes:history.data ?? {},
+    generate,confirmGeneration:()=>answerConfirmation(true),cancelConfirmation:()=>answerConfirmation(false),pendingCredits:confirmation?.credits ?? null,
     select,play,playSample,stopSample,stop,playing,download,refresh};
 }

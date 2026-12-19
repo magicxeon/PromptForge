@@ -172,7 +172,8 @@ export class SeedSpeechProvider {
           logId && /^[a-zA-Z0-9_-]{1,200}$/.test(logId) ? logId : requestId,
       };
     } catch (error) {
-      throw error.code?.startsWith("speech_")
+      if (error.name === "TimeoutError") throw speechError("speech_provider_timeout", 504);
+      throw typeof error.code === "string" && error.code.startsWith("speech_")
         ? error
         : speechError("speech_provider_outcome_unknown", 502);
     }

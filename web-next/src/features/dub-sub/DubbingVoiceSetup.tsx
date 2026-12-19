@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SeriesBar, useSeries, VoiceGroups } from "./Series";
 import { Check, Pencil, Play, Plus, Square, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { voiceApi, type VoiceDesignInput } from "../../../../web/src/features/voice-studio/api/voiceStudioApi";
@@ -36,6 +37,8 @@ function Sample({ src, label, autoPlay }: { src: string; label: string; autoPlay
 
 function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?: number }) {
   const { t, i18n } = useTranslation("seedSetup");
+  const series = useSeries(true);
+  const [group,setGroup] = useState("");
   const client = useQueryClient();
   const [playing, setPlaying] = useState("");
   const [failedSample, setFailedSample] = useState("");
@@ -57,6 +60,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
       await voiceApi.updateCustomVoice(editing.id, { expectedRevision: editing.revision, name: draftName.trim() });
       assertIdentityEpoch(epoch);
       await Promise.all([client.invalidateQueries({ queryKey: ["dubVoice", scope] }), client.invalidateQueries({ queryKey: ["dub-speaker-choices", scope] })]);
+      await client.invalidateQueries({queryKey:["dub-series",scope]});
       setEditing(null);
     } catch (e) {
       setRenameError(t("failed", {code: e && typeof e === "object" && "code" in e ? String(e.code) : ""}));
@@ -83,12 +87,27 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
     } finally { setDeleting(false); deleteLock.current = false; }
   }
   const list = useInfiniteQuery({
-    queryKey: ["dubVoice", scope, "savedSeedVoices", filters.gender, filters.genre, search],
+    queryKey: ["dubVoice", scope, "savedSeedVoices", filters.gender, filters.genre, search, !!group],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor: pageParam, modelId: config.modelId, voiceGender: filters.gender, genre: filters.genre, search })),
+    queryFn: async ({ pageParam }) => {
+      const {epoch}=getIdentitySnapshot();
+      const pageFor=(cursor:string)=>voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor, modelId: config.modelId, voiceGender: filters.gender, genre: filters.genre, search }));
+      const page=await pageFor(pageParam);
+      while(group && page.nextCursor){
+        assertIdentityEpoch(epoch);
+        const next=await pageFor(page.nextCursor);
+        page.items.push(...next.items);
+        page.nextCursor=next.nextCursor;
+      }
+      assertIdentityEpoch(epoch);
+      return page;
+    },
     getNextPageParam: page => page.nextCursor || undefined,
   });
-  const voices = list.data?.pages.flatMap(page => page.items).filter(v => v.modelId === config.modelId && v.savedAt && v.lifecycleState === "ready") ?? [];
+  const available = list.data?.pages.flatMap(page => page.items).filter(v => v.modelId === config.modelId && v.savedAt && v.lifecycleState === "ready") ?? [];
+  const ids=series.groups.find(g=>g.name===group)?.voices ?? [];
+  const voices=!group?available:group==="-"?available.filter(v=>!series.groups.some(g=>g.voices.includes(v.id))):
+    available.filter(v=>ids.includes(v.id)).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
   const languages = new Intl.DisplayNames([i18n.language], { type: "language" });
   const selected = voices.find(v => v.id === playing);
   const media = usePrivateImage(selected?.audioUrl);
@@ -111,6 +130,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
   }, [playing, media.url, media.error]);
   return <section className="seed-setup-list">
     <header className="seed-list-heading"><h2>{t("savedVoices")}</h2></header>
+    <SeriesBar store={series} value={group} select={name=>{setPlaying("");setGroup(name);}}/>
     <VoiceFilters value={filters} change={next => { setFilters(next); setPlaying(""); }} />
     {list.isPending && <ProcessingSpinner className="small-spinner" />}
     {list.isError && <button type="button" onClick={() => void list.refetch()}>{t("reload")}</button>}
@@ -123,7 +143,8 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
         <button type="button" aria-label={t("cancel")} title={t("cancel")} disabled={saving} onClick={() => setEditing(null)}><X size={17} /></button>
         {renameError && <small role="alert">{renameError}</small>}
       </form> : <div className="seed-voice-title"><strong>{v.name}</strong><button title={t("rename")} aria-label={t("rename") + " " + v.name} disabled={saving} onClick={() => { setEditing(v); setDraftName(v.name); setRenameError(""); }}><Pencil size={15} /></button></div>}
-      <small>{[t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + voiceGenre(v)), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small></div>
+      <small>{[t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + voiceGenre(v)), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small>
+      <VoiceGroups store={series} selected={group} id={v.id} label={v.name} visible={voices.map(item=>item.id)}/></div>
       <div className="seed-voice-actions">
       <button type="button" onClick={() => { setFailedSample(""); setPlaying(playing === v.id ? "" : v.id); }}>
         {playing === v.id ? <Square size={15} fill="currentColor" /> : <Play size={15} />}

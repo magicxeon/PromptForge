@@ -359,10 +359,6 @@
   gap: 0.35rem;
   margin: 0.5rem 0;
 }
-.dub-voice .dub-take {
-  border-top: 1px solid #dae4dc;
-  padding: 0.5rem 0;
-}
 .dub-import-rows {
   max-height: 40vh;
   overflow: auto;

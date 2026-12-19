@@ -1,0 +1,28 @@
+.series-bar, .series-meta, .series-badge, .series-order, .series-editor > div {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; min-width:0; overflow-wrap:anywhere;
+}
+.series-bar, .series-cast {
+  padding:.7rem; border:1px solid #d4e3dc; background:#f3f8f5; border-radius:.65rem;
+  margin-block:.5rem; grid-column:1/-1; min-width:0;
+}
+.series-bar {align-items:end}
+.dub-studio .series-bar > label {display:grid;gap:.25rem;margin:0; flex:1 1 12rem;min-width:0}
+.series-bar > small {flex-basis:100%}
+.series-meta {margin-top:.4rem; font-size:.92rem; color:#235b48}
+.series-meta details, .series-cast details {max-width:100%;overflow-wrap:anywhere}
+.series-meta summary, .series-cast summary {cursor:pointer; padding-block:.3rem;font-weight:600}
+.dub-studio .series-meta details label {display:flex; gap:.55rem; align-items:center; min-height:36px}
+.dub-studio .series-meta input[type=checkbox] {width:1rem;flex:none}
+.series-bar select,.series-editor select,.series-meta input,.series-meta select {max-width:100%;min-width:0}
+.series-editor {display:grid;gap:1rem;inline-size:min(24rem,100%); overflow-wrap:anywhere}
+.series-editor > div {justify-content:end}
+.series-order {position:relative;z-index:1;gap:.2rem}
+.dub-studio .series-order button {display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:36px;padding:.4rem}
+.series-badge {font-weight:600;color:#215d48;font-size:.9rem}
+.series-cast small {display:block;line-height:1.7}
+.dub-studio .series-meta > label {flex:1 1 10rem}
+.dub-studio .series-bar > button {display:inline-flex;align-items:center;gap:.4rem;min-height:42px}
+@media(max-width:600px){
+  .dub-studio .series-bar > label {flex-basis:100%}
+  .series-meta > details {flex-basis:100%}
+}

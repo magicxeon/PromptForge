@@ -145,13 +145,14 @@ export const projectsApi = {
       body: { revision, archived },
       schema: project,
     }),
-  list: (cursor: string | undefined, archived = false) =>
+  list: (cursor: string | undefined, archived = false, series = "") =>
     apiRequest(
       base +
         "?archived=" +
         archived +
         "&limit=" +
         config.pageSize +
+        (series ? "&series=" + encodeURIComponent(series) : "") +
         (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
       {
         schema: z.object({

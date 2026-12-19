@@ -21,6 +21,16 @@ function failedLocalDubResponse(record, code) {
     !record.outputAssetId && !record.outputUrl && !record.providerResponseId &&
     /^speech_provider_http_5\d\d$/.test(code);
 }
+// The synchronous request has ended. Keep its durable reconciliation record
+// for replay, but it is no longer an executing local job.
+function uncertainDub(record) {
+  return record.status === 'reconciliation_required' && isDubTake(record) &&
+    isUnmetered(record) && !record.reservationId && !record.providerResponseId &&
+    !record.outputAssetId && !record.outputUrl && !record.durationMs &&
+    (['speech_provider_timeout', 'speech_provider_outcome_unknown'].includes(record.errorCode) ||
+      (record.errorCode === 'speech_failed' &&
+        Date.parse(record.updatedAt) - Date.parse(record.createdAt) >= 120000));
+}
 export class SpeechGenerationService {
   constructor({ repository = new SpeechOperationRepository(), credits = creditApplicationService, queue = queueManager,
     provider = new GeminiSpeechProvider(), seedProvider = new SeedSpeechProvider(), assets = new AudioAssetService(), catalog = loadSpeechCatalog, available = assertSpeechAvailable, runtime = getAuthRuntime } = {}) {
@@ -60,6 +70,7 @@ export class SpeechGenerationService {
   publicRecord(record) {
     const { id, status, snapshot, outputAssetId = null, outputUrl = null, durationMs = null, errorCode = null, createdAt } = record;
     return { id, status, snapshot, outputAssetId, outputUrl, durationMs, errorCode, createdAt, ...(record.timing ? {timing:record.timing} : {}),
+      ...(uncertainDub(record) && {errorCode: record.errorCode === 'speech_provider_timeout' ? 'speech_dub_timeout' : 'speech_dub_unconfirmed'}),
       ...(record.rhythmReview && {rhythmReview:record.rhythmReview}),
       operation: record.operation || 'speech', expiresAt: record.voiceExpiresAt || null, deletedAt: record.voiceDeletedAt || null };
   }
@@ -133,7 +144,7 @@ export class SpeechGenerationService {
       }
       const active = records.filter(item => item.ownerUserId === actorContext.userId &&
         ['admitting', 'queued', 'dispatching', 'delivered', 'reconciliation_required'].includes(item.status) &&
-        !(item.status === 'reconciliation_required' && failedLocalDubResponse(item, item.errorCode)));
+        !uncertainDub(item) && !(item.status === 'reconciliation_required' && failedLocalDubResponse(item, item.errorCode)));
       const policy = this.catalog().policy;
       const dubTake = isDubTake(record);
       const limit = dubTake && active.every(item => isDubTake(item) && item.status !== 'reconciliation_required')

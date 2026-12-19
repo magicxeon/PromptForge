@@ -38,7 +38,8 @@ export function ScriptLine({ row, index, count, current, busy, choicesReady, can
   const error = actions.errors[row.id];
   const pending = actions.activeRowId === row.id;
   const resumable = Boolean(row.activeOperationId);
-  const status = error ? "failed" : pending ? "generating" : resumable ? "awaiting" : current ? "ready" : row.selectedTakeId ? "stale" : "draft";
+  const status = error ? "failed" : pending ? "generating" : actions.generationKeys.has(row.id) ? "waitingForTurn" :
+    resumable ? "awaiting" : current ? "ready" : row.selectedTakeId ? "stale" : "draft";
   const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
   const renderControl = (key: AudioKey, label: string) => {
     const bounds = controls?.[key];
