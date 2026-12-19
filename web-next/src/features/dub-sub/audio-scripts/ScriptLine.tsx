@@ -21,16 +21,17 @@ type Props = LevelProps & {
   canGenerate: boolean;
   characters: VoiceCharacter[];
   voices: CustomVoice[];
+  savedChoices: CustomVoice[];
   controls?: AudioControls;
   policy: VoiceCatalog["policy"];
   actions: ReturnType<typeof useAudioScriptActions>;
   update: (changes: Partial<DialogueRow>) => void;
   move: (delta: number) => void;
   remove: () => void;
-  newSpeaker: () => void;
+  newSpeaker: (voiceId?: string) => void;
 };
 
-export function ScriptLine({ loudness, changeLevel, row, index, count, current, busy, choicesReady, canGenerate, characters, voices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
+export function ScriptLine({ loudness, changeLevel, row, index, count, current, busy, choicesReady, canGenerate, characters, voices, savedChoices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
   const { t, i18n } = useTranslation("audioScripts");
   const character = characters.find(c => c.id === row.characterPresetId);
   const voice = voices.find(v => v.id === character?.voiceId);
@@ -80,12 +81,21 @@ export function ScriptLine({ loudness, changeLevel, row, index, count, current, 
     <fieldset disabled={busy} className="as-line-fields">
       <div className="as-casting">
         <label>{t("speaker")}<select value={row.characterPresetId}
-          onChange={e => update({ characterPresetId: e.target.value })}>
+          onChange={e => {
+            const value = e.target.value;
+            if (value.startsWith("voice:")) newSpeaker(value.slice(6));
+            else update({ characterPresetId: value });
+          }}>
           <option value="">{t("choose")}</option>
           {!!row.characterPresetId && !character && <option value={row.characterPresetId}>{t("selectedVoiceMissing")}</option>}
-          {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {!!characters.length && <optgroup label={t("speaker")}>
+            {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </optgroup>}
+          {choicesReady && !!savedChoices.length && <optgroup label={t("voice")}>
+            {savedChoices.map(v => <option key={v.id} value={"voice:" + v.id}>{v.name}</option>)}
+          </optgroup>}
         </select></label>
-        <div className="as-actions"><button type="button" disabled={!choicesReady} onClick={newSpeaker}><Plus size={15} aria-hidden />{t("newSpeaker")}</button>
+        <div className="as-actions"><button type="button" disabled={!choicesReady} onClick={() => newSpeaker()}><Plus size={15} aria-hidden />{t("newSpeaker")}</button>
           {voice && <VoiceSample key={voice.id} voice={voice} playback={actions} />}</div>
       </div>
       <label className="as-spoken">{t("text")}<textarea rows={3} placeholder={t("textPlaceholder")} maxLength={policy.maxTextLength}

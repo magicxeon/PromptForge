@@ -369,6 +369,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
       removeActorScopedDraft(actorId, choicesFeature);
       removeActorScopedDraft(actorId, feature);
       void client.invalidateQueries({ queryKey: ["dubVoice", scope] });
+      void client.invalidateQueries({ queryKey: ["dub-speaker-choices", scope] });
       onSaved(saved);
     });
   }

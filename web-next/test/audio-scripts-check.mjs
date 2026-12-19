@@ -62,7 +62,8 @@ try {
         {id:modelId,providerId:"seed",displayName:"Seed",capabilities:{languages:["th","en"],audioControls:{speech_rate:{min:-50,max:100,step:1,default:0}}}}],
         policy:{maxTextLength:1000,maxStyleLength:300,maxRows:50,maxPauseAfterMs:30000,inlineTags:[],stylePresets:{emotion:["happy"]}}});
       if (path.endsWith("/characters")) return json({items:speakers});
-      if (path.endsWith("/custom-voices")) return json({items:speakers.map(s=>({...voice,id:s.voiceId,name:s.name}))});
+      if (path.endsWith("/custom-voices")) return json({items:[...speakers.map(s=>({...voice,id:s.voiceId,name:s.name})),
+        {...voice,name:"ตัวประกอบ - ตลกวัยรุ่น"}, {...voice,id:"other",language:"en"}]});
       if (path.endsWith("/documents")) {
         if (method === "GET") { assert.equal(url.searchParams.get("kind"), "audio-script"); return json({items:doc ? [doc] : []}); }
         assert.equal(body.kind, "audio-script");
@@ -119,6 +120,14 @@ try {
     const toggle = performance.locator("summary");
     const pause = performance.getByLabel("Silence after line (seconds)");
     await toggle.waitFor();
+    const casting = firstLine.locator(".as-casting select");
+    assert.equal(await casting.locator('option[value="voice:other"]').count(), 0);
+    await casting.selectOption({label:"ตัวประกอบ - ตลกวัยรุ่น"});
+    const addDialog = page.getByRole("dialog");
+    assert.equal(await addDialog.getByLabel("Speaker name").inputValue(), "ตัวประกอบ - ตลกวัยรุ่น");
+    assert.equal(await addDialog.getByLabel("Saved voice").inputValue(), "voice");
+    await button("Cancel", addDialog).click();
+    assert.equal(await casting.inputValue(), "speaker0");
     await button("Preview voice", firstLine).click();
     assert.equal(await firstLine.locator("audio[controls]").count(), 0);
     await button("Stop", firstLine).click();

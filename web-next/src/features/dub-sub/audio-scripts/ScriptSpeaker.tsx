@@ -33,6 +33,7 @@ export function VoiceSample({ voice, playback }: { voice: CustomVoice; playback:
 }
 
 type Props = {
+  initialVoice?: CustomVoice;
   playback: Playback;
   voices: CustomVoice[];
   characters: VoiceCharacter[];
@@ -42,10 +43,10 @@ type Props = {
   onUse: (character: VoiceCharacter) => void;
   onRefresh: () => Promise<unknown>;
 };
-export function ScriptSpeaker({ voices, characters, language, color, playback, onClose, onUse, onRefresh }: Props) {
+export function ScriptSpeaker({ initialVoice, voices, characters, language, color, playback, onClose, onUse, onRefresh }: Props) {
   const { t } = useTranslation("audioScripts");
-  const [name, setName] = useState("");
-  const [voiceId, setVoiceId] = useState("");
+  const [name, setName] = useState(initialVoice?.name ?? "");
+  const [voiceId, setVoiceId] = useState(initialVoice?.id ?? "");
   const [voiceFilters, setVoiceFilters] = useVoiceFilters();
   const [setup, setSetup] = useState(false);
   const [saving, setSaving] = useState(false);

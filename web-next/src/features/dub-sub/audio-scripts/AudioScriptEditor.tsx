@@ -40,7 +40,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
   const activeSave = useRef<Promise<VoiceDocument> | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [speakerRow, setSpeakerRow] = useState("");
+  const [speakerRow, setSpeakerRow] = useState<{ rowId: string; voiceId?: string }>();
   const [removeId, setRemoveId] = useState("");
   const [focusRow, setFocusRow] = useState("");
   const catalog = useQuery({ queryKey: ["dubVoice", scope, "catalog"], queryFn: voiceApi.catalog });
@@ -48,6 +48,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
   const model = catalog.data?.models.find(m => m.id === draft.modelId);
   const voices = choices.data?.voices ?? [];
   const characters = choices.data?.characters.filter(c => c.voiceKind === "custom" && voices.some(v => v.id === c.voiceId)) || [];
+  const savedChoices = voices.filter(v => !characters.some(c => c.voiceId === v.id && c.name === v.name));
   const dirty = draft !== saved.current;
   const publish = useCallback((next: VoiceDocument) => {
     latest.current = next;
@@ -176,14 +177,15 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     {policy && <div className="as-lines">{draft.rows.map((row, index) => <ScriptLine key={row.id} row={row} index={index}
       loudness={draft.loudness} changeLevel={loudness=>publish({...draft,loudness})}
       count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={actions.wholeBusy || actions.runningKeys.has(row.id)} canGenerate={canGenerate}
-      choicesReady={choices.isSuccess} characters={characters} voices={voices} policy={policy} controls={model?.capabilities.audioControls as AudioControls | undefined}
+      choicesReady={choices.isSuccess} characters={characters} voices={voices} savedChoices={savedChoices} policy={policy} controls={model?.capabilities.audioControls as AudioControls | undefined}
       actions={actions} update={changes => updateRow(row.id, changes)} move={delta => move(index, delta)}
-      remove={() => setRemoveId(row.id)} newSpeaker={() => setSpeakerRow(row.id)} />)}</div>}
+      remove={() => setRemoveId(row.id)} newSpeaker={voiceId => setSpeakerRow({ rowId: row.id, voiceId })} />)}</div>}
     <button className="as-add-line" disabled={actions.wholeBusy || !policy || draft.rows.length >= policy.maxRows} onClick={addRow}><Plus size={17} aria-hidden />{t("addLine")}</button>
     {speakerRow && <ScriptSpeaker playback={actions} voices={voices} characters={characters} language={draft.language}
+      initialVoice={voices.find(v => v.id === speakerRow.voiceId)}
       color={config.speakerColors[characters.length % config.speakerColors.length]}
-      onClose={() => setSpeakerRow("")} onRefresh={() => choices.refetch()}
-      onUse={c => { updateRow(speakerRow, { characterPresetId: c.id }); setSpeakerRow(""); }} />}
+      onClose={() => setSpeakerRow(undefined)} onRefresh={() => choices.refetch()}
+      onUse={c => { updateRow(speakerRow.rowId, { characterPresetId: c.id }); setSpeakerRow(undefined); }} />}
     {removeIndex !== -1 && <Dialog label={t("remove")} onClose={() => setRemoveId("")}><div className="as-dialog">
       <p>{t("removeConfirm", { number: removeIndex + 1 })}</p><div className="as-actions"><button onClick={() => setRemoveId("")}>{t("cancel")}</button>
         <button onClick={() => { const rows = latest.current.rows.filter(r => r.id !== removeId); publish({ ...latest.current, rows }); setRemoveId(""); setFocusRow(rows[Math.min(removeIndex, rows.length - 1)]?.id || ""); }}>{t("remove")}</button></div>
