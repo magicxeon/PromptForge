@@ -1,3 +1,4 @@
+import { VoiceModel, seedModels, usableModel, modelName } from "./VoiceModel";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SeriesBar, useSeries, VoiceGroups } from "./Series";
@@ -35,7 +36,8 @@ function Sample({ src, label, autoPlay }: { src: string; label: string; autoPlay
   return media.url ? <audio controls autoPlay={autoPlay} preload="metadata" src={media.url} aria-label={label} /> : <ProcessingSpinner className="small-spinner" />;
 }
 
-function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?: number }) {
+function SavedVoices({ scope, models, maxTitleLength }: { scope: string; models:VoiceCatalog["models"]; maxTitleLength?: number }) {
+  const [filterId, setFilterId] = useState("");
   const { t, i18n } = useTranslation("seedSetup");
   const series = useSeries(true);
   const [group,setGroup] = useState("");
@@ -87,11 +89,11 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
     } finally { setDeleting(false); deleteLock.current = false; }
   }
   const list = useInfiniteQuery({
-    queryKey: ["dubVoice", scope, "savedSeedVoices", filters.gender, filters.genre, search, !!group],
+    queryKey: ["dubVoice", scope, "savedSeedVoices", filterId, filters.gender, filters.genre, search, !!group],
     initialPageParam: "",
     queryFn: async ({ pageParam }) => {
       const {epoch}=getIdentitySnapshot();
-      const pageFor=(cursor:string)=>voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor, modelId: config.modelId, voiceGender: filters.gender, genre: filters.genre, search }));
+      const pageFor=(cursor:string)=>voiceApi.customVoices(new URLSearchParams({ saved: "true", limit: "50", cursor, ...(filterId ? {modelId:filterId} : {}), voiceGender: filters.gender, genre: filters.genre, search }));
       const page=await pageFor(pageParam);
       while(group && page.nextCursor){
         assertIdentityEpoch(epoch);
@@ -104,7 +106,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
     },
     getNextPageParam: page => page.nextCursor || undefined,
   });
-  const available = list.data?.pages.flatMap(page => page.items).filter(v => v.modelId === config.modelId && v.savedAt && v.lifecycleState === "ready") ?? [];
+  const available = list.data?.pages.flatMap(page => page.items).filter(v => (!filterId || filterId === v.modelId) && (v.modelId === config.modelId || v.providerId === "byteplus-seed-speech") && v.savedAt && v.lifecycleState === "ready") ?? [];
   const ids=series.groups.find(g=>g.name===group)?.voices ?? [];
   const voices=!group?available:group==="-"?available.filter(v=>!series.groups.some(g=>g.voices.includes(v.id))):
     available.filter(v=>ids.includes(v.id)).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
@@ -131,6 +133,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
   return <section className="seed-setup-list">
     <header className="seed-list-heading"><h2>{t("savedVoices")}</h2></header>
     <SeriesBar store={series} value={group} select={name=>{setPlaying("");setGroup(name);}}/>
+    <VoiceModel models={models} value={filterId} filter change={id=>{setFilterId(id);setPlaying("");}}/>
     <VoiceFilters value={filters} change={next => { setFilters(next); setPlaying(""); }} />
     {list.isPending && <ProcessingSpinner className="small-spinner" />}
     {list.isError && <button type="button" onClick={() => void list.refetch()}>{t("reload")}</button>}
@@ -143,7 +146,7 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
         <button type="button" aria-label={t("cancel")} title={t("cancel")} disabled={saving} onClick={() => setEditing(null)}><X size={17} /></button>
         {renameError && <small role="alert">{renameError}</small>}
       </form> : <div className="seed-voice-title"><strong>{v.name}</strong><button title={t("rename")} aria-label={t("rename") + " " + v.name} disabled={saving} onClick={() => { setEditing(v); setDraftName(v.name); setRenameError(""); }}><Pencil size={15} /></button></div>}
-      <small>{[t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + voiceGenre(v)), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small>
+      <small>{[modelName(models,v.modelId), t(v.voiceGender || "unspecified"), languages.of(v.language), t("genres." + voiceGenre(v)), t(v.sourceType === "reference" ? "reference" : "description")].join(" · ")}</small>
       <VoiceGroups store={series} selected={group} id={v.id} label={v.name} visible={voices.map(item=>item.id)}/></div>
       <div className="seed-voice-actions">
       <button type="button" onClick={() => { setFailedSample(""); setPlaying(playing === v.id ? "" : v.id); }}>
@@ -163,8 +166,8 @@ function SavedVoices({ scope, maxTitleLength }: { scope: string; maxTitleLength?
   </section>;
 }
 
-function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, onSaved }: {
-  scope: string; actorId: string; model: VoiceCatalog["models"][number]; policy: VoiceCatalog["policy"];
+function Designer({ scope, actorId, models, policy, initialId, onReset, onClose, onSaved }: {
+  scope: string; actorId: string; models: VoiceCatalog["models"]; policy: VoiceCatalog["policy"];
   initialId: string; onReset: () => void; onClose: () => void; onSaved: (voice: CustomVoice) => void;
 }) {
   const { t, i18n } = useTranslation("seedSetup");
@@ -176,6 +179,9 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
   const [suggesting, setSuggesting] = useState(false);
   const [suggestionError, setSuggestionError] = useState(false);
   const [genre, setGenre] = useState("");
+  const [modelId,setModelId] = useState(models.find(m=>m.id===config.modelId && usableModel(m))?.id || models.find(m=>usableModel(m))?.id || models[0].id);
+  const model = models.find(m=>m.id===modelId) || models[0];
+  const minSeconds = model.limits?.minReferenceSeconds || 0;
   const languages = model.capabilities.languages || [];
   const [language, setLanguage] = useState(languages.includes(i18n.language) ? i18n.language : languages[0] || "");
   const [gender, setGender] = useState<VoiceDesignInput["voiceGender"]>("unspecified");
@@ -224,7 +230,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
   },[previewReady,candidate,session,opId]);
   const missing = op.error && "status" in op.error && op.error.status === 404;
   const unavailable = op.data?.status === "succeeded" && !previewReady;
-  const valid = name.trim() && language && sampleText.trim() && (!policy.maxDesignLength || description.length <= Number(policy.maxDesignLength)) && (mode === "description" ? description.trim() : file);
+  const valid = model.id === modelId && usableModel(model, language) && (!model.capabilities.designSources || model.capabilities.designSources.includes(mode)) && name.trim() && language && sampleText.trim() && (!policy.maxDesignLength || description.length <= Number(policy.maxDesignLength)) && (mode === "description" ? description.trim() : file);
   const waiting = !!opId && !op.isError && !previewReady && (!op.data || workingStates.includes(op.data.status));
   const locked = (!!opId && (!previewReady || !!candidate?.savedAt)) || busy || suggesting;
   const restored = useRef(false);
@@ -232,6 +238,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
     if (!initialId || restored.current || !op.data) return;
     restored.current=true;
     const source=op.data.snapshot;
+    setModelId(source?.modelId || candidate?.modelId || config.modelId);
     const text=source?.description ?? candidate?.designPrompt ?? "";
     const legacy = genreOf(text);
     setDescription(legacy ? text.trimEnd().slice(0,-legacy[1].length).trimEnd() : text);
@@ -288,7 +295,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
   function prepareSample() {
     if (creditsEnabled === undefined || !valid || locked) return;
     void run(async verify => {
-      const referenceAudio = mode === "reference" && file ? await prepareSeedReference(file) : undefined;
+      const referenceAudio = mode === "reference" && file ? await prepareSeedReference(file,minSeconds) : undefined;
       verify();
       const input = { name: name.trim(), description: description.trim(), genre, language, modelId: model.id,
         sampleText: sampleText.trim(), sourceType: mode, voiceGender: gender, ...(referenceAudio ? { referenceAudio, retainOriginal: true } : {}) };
@@ -379,7 +386,12 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
       onChange={() => { setQuote(null); setError(""); if(previewReady) setEditedPreview(true); }}>
       <fieldset disabled={locked}>
         <legend>{t("source")}</legend>
-        <div className="seed-source-options">{(["description", "reference"] as const).map(type =>
+        <VoiceModel models={models} value={modelId} change={id=>{
+          setModelId(id);
+          const options = models.find(m=>m.id===id)?.capabilities.languages || [];
+          if (!options.includes(language)) setLanguage(options[0] || "");
+        }}/>
+        <div className="seed-source-options">{(["description", "reference"] as const).filter(type=>!model.capabilities.designSources || model.capabilities.designSources.includes(type)).map(type =>
           <label key={type}><input type="radio" name="seed-source" checked={mode === type} onChange={() => { setMode(type); setFile(null); }} />
             <span>{t(type)}</span></label>)}</div>
         <label>{t("name")}<input required value={name} maxLength={Number(policy.maxTitleLength) || undefined} onChange={e => setName(e.target.value)} /></label>
@@ -392,6 +404,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
         {mode === "reference" && <>
           <label>{t("recording")}<input type="file" accept={config.acceptedReferenceExtensions.join(",")} onChange={e => setFile(e.target.files?.[0] || null)} /></label>
           <small>{t(creditsEnabled ? "fileHint" : "directFileHint", { seconds: config.maximumReferenceSeconds, mb: config.maximumReferenceBytes / 1048576 })}</small>
+          {!!minSeconds && <small>{t("dubVoice:minSeconds",{seconds:minSeconds})}</small>}
           {fileUrl && <audio src={fileUrl} controls preload="metadata" aria-label={t("recording")} />}
           <small>{t("retain")}</small>
         </>}
@@ -411,7 +424,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
         <label>{t("sampleText")}<textarea rows={2} required value={sampleText} maxLength={policy.maxTextLength} onChange={e => setSampleText(e.target.value)} /></label>
       </fieldset>
       {creditsEnabled === false && <small>{t("directProvider")}</small>}
-      {creditsEnabled && quote && <p role="status">{t("price", { credits: quote.price.totalCredits })}</p>}
+      {creditsEnabled && quote && <p role="status">{model.displayName} · {t("price", { credits: quote.price.totalCredits })}</p>}
       <div className="seed-actions">{creditsEnabled && quote
         ? <button className="primary" disabled={locked} type="button" onClick={generate}>{t(previewReady ? "regenerate" : "generate")}</button>
         : <button className="primary" disabled={creditsEnabled === undefined || !valid || locked} type="submit">{t(creditsEnabled ? "quote" : previewReady ? "regenerate" : "generate")}</button>}
@@ -427,7 +440,7 @@ function Designer({ scope, actorId, model, policy, initialId, onReset, onClose, 
           const selected = e.target.value;
           remember({ ...session, selected }); showOperation(selected); setQuote(null); setError("");
         }}>{session.samples.map((sample, index) => <option key={sample.operationId} value={sample.operationId}>{t("sampleNumber", { number: index + 1 })}</option>)}</select></label>
-        <strong>{candidate.name}</strong>
+        <strong>{candidate.name} · {modelName(models,candidate.modelId)}</strong>
         {op.data?.snapshot?.directionSource === "form" && <small>{t("formDirection")}</small>}
         {op.data?.snapshot?.providerPrompt && <details><summary>{t("sentPrompt")}</summary>
           <p style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>{op.data.snapshot.providerPrompt}</p></details>}
@@ -460,8 +473,8 @@ function Workspace({ scope, actorId, onReturn }: ReturnProps & {scope: string; a
   const [saved, setSaved] = useState<CustomVoice>();
   const [initialId, setInitialId] = useState(typeof pendingId === "string" ? pendingId : "");
   const catalog = useQuery({ queryKey: ["dubVoice", scope, "catalog"], queryFn: voiceApi.catalog });
-  const model = catalog.data?.models.find(m => m.id === config.modelId);
-  const enabled = Boolean(model?.capabilities.voiceDesign && model.enabled !== false && model.available !== false);
+  const models = seedModels(catalog.data).filter(m=>m.capabilities.voiceDesign);
+  const enabled = models.some(m=>usableModel(m));
   return <section className="seed-setup">
     <header><h1>{t("title")}</h1>
       {onReturn && <button onClick={() => onReturn(saved)}>{t("return")}</button>}
@@ -469,9 +482,9 @@ function Workspace({ scope, actorId, onReturn }: ReturnProps & {scope: string; a
     </header>
     {catalog.isPending ? <ProcessingSpinner className="small-spinner" /> : catalog.isError
       ? <button onClick={() => void catalog.refetch()}>{t("reload")}</button> : !enabled && <p role="status">{t("unavailable")}</p>}
-    {adding && (enabled || initialId) && model && catalog.data
-      ? <Designer scope={scope} actorId={actorId} initialId={initialId} model={model} policy={catalog.data.policy}
+    {adding && (enabled || initialId) && !!models.length && catalog.data
+      ? <Designer scope={scope} actorId={actorId} initialId={initialId} models={models} policy={catalog.data.policy}
         onReset={() => setInitialId("")} onClose={() => setAdding(false)} onSaved={voice => { setInitialId(""); setAdding(false); setSaved(voice); if (onReturn) onReturn(voice); }} />
-      : <>{saved && <p role="status">{t("saved", { name: saved.name })}</p>}<SavedVoices scope={scope} maxTitleLength={Number(catalog.data?.policy.maxTitleLength) || undefined} /></>}
+      : <>{saved && <p role="status">{t("saved", { name: saved.name })}</p>}<SavedVoices models={models} scope={scope} maxTitleLength={Number(catalog.data?.policy.maxTitleLength) || undefined} /></>}
   </section>;
 }

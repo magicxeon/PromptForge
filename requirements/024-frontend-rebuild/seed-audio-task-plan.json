@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "parallelBatches": [],
+  "requirement": "requirements/024-frontend-rebuild/012-dubbing-voices.md",
+  "tasks": [
+    {
+      "id":"DS-SEED15","title":"Select Seed Audio synthesis model and performance per request",
+      "complexity":"complex","reason":"012 phase one spans quoted speech, private references and document and project defaults.",
+      "owner":"backend-platform-architect","ownerAgentId":"/root","dependsOn":[],
+      "capabilities":["voice-studio","generation","dub-sub","credits"],"risks":["shared-contract","privacy","user-facing","financial"],
+      "writeScope":["server/domain/","server/providers/","server/config/","web-next/","web/src/features/voice-studio/","test/","requirements/024-frontend-rebuild/","requirements/099-technical-dept/"],
+      "status":"in_progress","acceptance":["Select a supported model for design, scripts, dubbing and overrides with quote parity, isolated references and existing takes retained."],
+      "reviewers":["backend-platform-architect","commercial-financial-integrity","security-reviewer","qa-release-engineer","ux-ui-product-designer"],
+      "reviews":[
+        {"role":"commercial-financial-integrity","agentId":"/root/seed_review","result":"passed","reference":"test/voiceSpeech.test.js"},
+        {"role":"security-reviewer","agentId":"/root/seed_review","result":"passed","reference":"server/providers/ModelArkSpeechProvider.js"},
+        {"role":"backend-platform-architect","agentId":"/root/seed_review","result":"passed","reference":"server/domain/generation/SpeechGenerationService.js"},
+        {"role":"qa-release-engineer","agentId":"/root/seed_review","result":"passed","reference":"test/voiceSpeech.test.js"},
+        {"role":"ux-ui-product-designer","agentId":"/root/selection","result":"passed","reference":"web-next/test/audio-scripts-check.mjs"}
+      ],
+      "evidence":[{"check":"Select a supported model for design, scripts, dubbing and overrides with quote parity, isolated references and existing takes retained.","result":"passed","reference":"test/dubBatch.test.mjs"}],
+      "handoff":"Lead owns Generation and pricing. /root/dub owns Dub project and batch. /root/selection owns Web Next and performed its own UX checks. /root/seed_review independently reviewed sensitive invariants. 76 Node cases across voiceSpeech, voiceStudio, dubBatch and dubSubProjects passed. Web Next build and fixture audio-scripts-check, dubbing-voice-setup-check and dub-voice-roundtrip passed at 390/820/1440. No paid dispatch. Pending authorized live Thai audition, vocal timing and identity evaluation before cross-model use."
+    }
+  ]
+}

@@ -335,5 +335,6 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
   }
   return {busy:runningKeys.size>0, wholeBusy:runningKeys.has("_"), runningKeys,generationKeys,activeRowId,errors:history.error && !errors._ ? {...errors,_:t("takes")} : errors,takes:history.data ?? {},
     generate,confirmGeneration:()=>answerConfirmation(true),cancelConfirmation:()=>answerConfirmation(false),pendingCredits:confirmation?.credits ?? null,
+    pendingModels: confirmation?.entries.map(entry => confirmation.doc.rows.find(row => row.id === entry.rowId)?.modelId || confirmation.doc.modelId) ?? [],
     reviewLevels,select,play,playSample,stopSample,stop,playing,download,refresh};
 }

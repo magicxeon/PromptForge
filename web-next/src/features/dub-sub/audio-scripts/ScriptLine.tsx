@@ -1,3 +1,4 @@
+import { VoiceModel, modelName, VocalEvent } from "../VoiceModel";
 import type { CSSProperties } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, CircleAlert, Download, Mic, Play, Plus, SlidersHorizontal, Square, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +13,9 @@ type Bounds = { min: number; max: number; step: number; default: number };
 export type AudioControls = Partial<Record<AudioKey, Bounds>>;
 
 type Props = LevelProps & {
+  models: VoiceCatalog["models"];
+  defaultId: string;
+  language: string;
   row: DialogueRow;
   index: number;
   count: number;
@@ -31,9 +35,10 @@ type Props = LevelProps & {
   newSpeaker: (voiceId?: string) => void;
 };
 
-export function ScriptLine({ loudness, changeLevel, row, index, count, current, busy, choicesReady, canGenerate, characters, voices, savedChoices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
+export function ScriptLine({ models, defaultId, language, loudness, changeLevel, row, index, count, current, busy, choicesReady, canGenerate, characters, voices, savedChoices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
   const { t, i18n } = useTranslation("audioScripts");
   const character = characters.find(c => c.id === row.characterPresetId);
+  const effective = row.modelId || defaultId;
   const voice = voices.find(v => v.id === character?.voiceId);
   const takes = actions.takes[row.id] ?? [];
   const selected = takes.find(take => take.id === row.selectedTakeId);
@@ -89,12 +94,16 @@ export function ScriptLine({ loudness, changeLevel, row, index, count, current, 
           <option value="">{t("choose")}</option>
           {!!row.characterPresetId && !character && <option value={row.characterPresetId}>{t("selectedVoiceMissing")}</option>}
           {!!characters.length && <optgroup label={t("speaker")}>
-            {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {characters.map(c => <option disabled={!voices.some(v => v.id === c.voiceId && v.modelId === effective)} key={c.id} value={c.id}>{c.name}</option>)}
           </optgroup>}
           {choicesReady && !!savedChoices.length && <optgroup label={t("voice")}>
-            {savedChoices.map(v => <option key={v.id} value={"voice:" + v.id}>{v.name}</option>)}
+            {savedChoices.filter(v => v.modelId === effective).map(v => <option key={v.id} value={"voice:" + v.id}>{v.name}</option>)}
           </optgroup>}
         </select></label>
+        <VoiceModel models={models} language={language} inherit={defaultId} value={row.modelId}
+          voiceModels={voice ? [voice.modelId] : voices.length ? voices.map(v => v.modelId) : undefined}
+          change={modelId => update({modelId:modelId || undefined})}/>
+        {voice && voice.modelId !== effective && <small role="alert">{t("dubVoice:modelMismatch")}</small>}
         <div className="as-actions"><button type="button" disabled={!choicesReady} onClick={() => newSpeaker()}><Plus size={15} aria-hidden />{t("newSpeaker")}</button>
           {voice && <VoiceSample key={voice.id} voice={voice} playback={actions} />}</div>
       </div>
@@ -136,12 +145,13 @@ export function ScriptLine({ loudness, changeLevel, row, index, count, current, 
             onChange={e => { if (e.target.validity.valid) update({ pauseAfterMs: Math.round(Number(e.target.value) * 1000) }); }} /></label>
           <label className="as-direction">{t("dubVoice:direction")}<textarea rows={2} maxLength={policy.maxStyleLength}
             value={row.delivery.direction || ""} onChange={e => update({ delivery: { ...row.delivery, direction: e.target.value } })} /></label>
+          <VocalEvent direction={row.delivery.direction} max={policy.maxStyleLength} change={direction => update({delivery:{...row.delivery,direction}})}/>
         </div>
       </details>
     </fieldset>
     {!!takes.length && <details className="as-takes"><summary>{t("takes", { count: takes.length })}</summary>
       <ul>{takes.map((take, i) => <li key={take.id}>
-        <span><strong>{t("dubVoice:takeNumber", { number: take.takeNumber || takes.length - i })}</strong> · {t("time", { seconds: number.format(take.durationMs / 1000) })}</span>
+        <span><strong>{t("dubVoice:takeNumber", { number: take.takeNumber || takes.length - i })}</strong> · {t("time", { seconds: number.format(take.durationMs / 1000) })} · {modelName(models,take.inputSnapshot.modelId)}</span>
         <button type="button" disabled={busy} onClick={() => void actions.play(row.id, take.id)}>{t("play")}</button>
         {take.id === row.selectedTakeId && current ? <span className="as-status as-ready"><Check size={14} aria-hidden />{t("ready")}</span>
           : <button type="button" disabled={busy} onClick={() => void actions.select(row.id, take.id)}>{t("use")}</button>}

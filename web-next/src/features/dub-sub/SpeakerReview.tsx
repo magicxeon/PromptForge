@@ -1,5 +1,6 @@
 import { CastLink, SeriesError, useSeries } from "./Series";
 import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
+import { VoiceModel, seedModels, modelName, defaultVoiceModel, usableModel } from "./VoiceModel";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -34,7 +35,7 @@ function speakerRows(project: Project): Row[] {
 
 export function SpeakerReview({ project, language, setup, openSetup, returnToEditor, onClose, onSave, onLanguage, onReload, onDetect, onAssign }: {
   project: Project; language: string; setup: boolean; openSetup: () => void; returnToEditor: () => void; onClose: () => void;
-  onSave: (profiles: Project["speakerProfiles"], mappings: Project["characterMappings"]) => Promise<Project>;
+  onSave: (profiles: Project["speakerProfiles"], mappings: Project["characterMappings"], modelId:string) => Promise<Project>;
   onLanguage: (language: string) => void; onReload: () => Promise<void>;
   onDetect?: () => Promise<Project>; onAssign: (id:string, speaker:string) => Promise<Project>;
 }) {
@@ -48,6 +49,10 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
   };
   const client = useQueryClient();
   const choices = useQuery({ queryKey: ["dub-speaker-choices", identityScope, language], queryFn: () => loadDubbingChoices(language) });
+  const catalog = useQuery({queryKey:["dubVoice",identityScope,"catalog"],queryFn:voiceApi.catalog});
+  const models = seedModels(catalog.data);
+  const [modelId,setModelId] = useState(project.voiceModelId || defaultVoiceModel);
+  const overrides = project.cues.filter(c => c.voiceModelId);
   const [rows, setRows] = useState(() => speakerRows(project));
   const [editing, setEditing] = useState("");
   const [voiceFilters, setVoiceFilters] = useVoiceFilters();
@@ -61,7 +66,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
   const [castVersion, setCastVersion] = useState(0);
   const blocked = busy || batchBusy || closing;
   const unassigned = project.cues.filter(c => !c.speaker?.trim());
-  const readiness = choices.data && dubbingReadiness(project, language, choices.data, new Map(rows.map(r => [r.speaker,r.voice])));
+  const readiness = choices.data && dubbingReadiness({...project,voiceModelId:modelId}, language, choices.data, new Map(rows.map(r => [r.speaker,r.voice])));
   const missingInputs = readiness?.issues.map(item => item.cue) ?? [];
   async function closeCasting() {
     if (closing || busy || (batchBusy && !canExitBatch)) return;
@@ -129,7 +134,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
       assertIdentityEpoch(epoch);
       await client.invalidateQueries({ queryKey: ["dubVoice", identityScope, "characters"] });
       assertIdentityEpoch(epoch);
-      const saved = await onSave(profiles, { ...project.characterMappings, [language]: mappings });
+      const saved = await onSave(profiles, { ...project.characterMappings, [language]: mappings }, modelId);
       if (close) onClose();
       return saved;
     } catch (e) { setErr((e as Error).message); throw e; }
@@ -154,6 +159,11 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
           setEditing(rows.find(r => !readiness?.mappedVoice(r.speaker))?.speaker || "");
           openSetup();
         }}>{t("casting.setup")}</button></div></header>
+      <VoiceModel models={models} value={modelId} language={language} disabled={blocked}
+        change={id=>{setModelId(id);setCastVersion(v=>v+1);}}/>
+      {!!overrides.length && <details><summary>{t("dubVoice:overrides", {count:overrides.length})}</summary>
+        {overrides.map(c=><div key={c.id}>{timeLabel(c.startMs)} · {modelName(models,c.voiceModelId!)}</div>)}</details>}
+      {readiness?.issues.some(i=>i.mismatch) && <small role="alert">{t("dubVoice:modelMismatch")}</small>}
       {choices.isLoading && <ProcessingSpinner />}
       {choices.isError && <button onClick={() => void choices.refetch()}>{t("casting.retry")}</button>}
       {unassigned.length > 0 && <section>
@@ -183,7 +193,7 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
             {choices.data?.voices.filter(v => v.id === id || matchesVoice(v, voiceFilters)).sort((a,b)=>{
               const order=(key:string)=>{const n=group?.voices.indexOf(key)??-1;return n<0?Infinity:n;};
               return order(a.id)-order(b.id);
-            }).map(v => <option key={v.id} value={v.id}>{group?.voices.includes(v.id)?"★ ":""}{v.name}</option>)}</select></label>
+            }).map(v => <option key={v.id} value={v.id}>{group?.voices.includes(v.id)?"★ ":""}{v.name} · {modelName(models,v.modelId)}</option>)}</select></label>
           <div className="dub-cast-actions">
             <button disabled={!project.mediaUrl} onClick={() => listen(row)}>{t(originalSpeaker === row.speaker ? "casting.stop" : "casting.original")}</button>
             <button disabled={!voice?.audioUrl} onClick={() => {
@@ -211,8 +221,8 @@ export function SpeakerReview({ project, language, setup, openSetup, returnToEdi
       {(err || media.error) && <p role="alert">{err || t("casting.audioError")}</p>}
       {busy && <ProcessingSpinner />}
       <BatchControls project={project} language={language} onBusy={setBatchBusy} onReload={onReload} onCanExit={setCanExitBatch} castVersion={castVersion}
-        missingInputs={missingInputs} closing={closing}
-        canPrepare={!busy && !!choices.data && !project.tracks[language]?.locked && rows.every(r=>r.name.trim())}
+        missingInputs={missingInputs} closing={closing} models={models}
+        canPrepare={!busy && models.some(m=>m.id===modelId && usableModel(m,language)) && !!choices.data && !project.tracks[language]?.locked && rows.every(r=>r.name.trim())}
         save={() => save(false)} />
       <footer className="dub-cast-footer"><button onClick={() => void closeCasting()} disabled={busy || (batchBusy && !canExitBatch)}>{t(canExitBatch ? "casting.pauseClose" : "casting.close")}</button>
         <button disabled={blocked || !choices.data || !rows.length || rows.some(r => !r.name.trim())} onClick={() => void save(true).catch(() => {})}>{t("casting.save")}</button></footer>

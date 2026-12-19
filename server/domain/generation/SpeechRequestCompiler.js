@@ -34,7 +34,7 @@ export function compileSpeechRequest(snapshot, catalog, customVoice = null) {
   const model = catalog.models.find(item => item.id === snapshot?.modelId && item.enabled);
   const voice = snapshot?.voiceKind === 'custom'
     ? (customVoice && model?.capabilities.customVoiceSynthesis && customVoice.model.providerId === model.providerId
-      && (model.adapterKey !== 'seed-speech' || customVoice.snapshot.language === snapshot.language) ? customVoice : null)
+      && (model.adapterKey !== 'seed-speech' || (customVoice.model.id === model.id && customVoice.snapshot.language === snapshot.language)) ? customVoice : null)
     : catalog.voices.find(item => item.id === snapshot?.voiceId && item.modelIds.includes(model?.id));
   const policy = catalog.policy;
   const text = snapshot?.text;
@@ -117,7 +117,11 @@ function compileSeedDesign(input, model, catalog) {
     if (bytes.length < 46 || bytes.toString('base64') !== encoded || bytes.length > limit || bytes.toString('ascii', 12, 16) !== 'fmt '
       || bytes.readUInt32LE(16) !== 16 || bytes.toString('ascii', 36, 40) !== 'data'
       || bytes.readUInt32LE(40) !== bytes.length - 44) throw speechError('speech_invalid_reference');
-    try { inspectWav(bytes); } catch { throw speechError('speech_invalid_reference'); }
+    try {
+      inspectWav(bytes);
+      if (bytes.length - 44 < (model.limits.minReferenceSeconds || 0) * 48000)
+        throw speechError('speech_invalid_reference');
+    } catch { throw speechError('speech_invalid_reference'); }
     referenceHash = createHash('sha256').update(bytes).digest('hex');
   }
   const providerPrompt = [

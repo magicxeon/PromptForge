@@ -7,9 +7,10 @@ import { creditApplicationService } from '../credits/CreditApplicationService.js
 import { queueManager } from './QueueManager.js';
 import { GeminiSpeechProvider } from '../../providers/GeminiSpeechProvider.js';
 import { SeedSpeechProvider } from '../../providers/SeedSpeechProvider.js';
+import { ModelArkSpeechProvider } from '../../providers/ModelArkSpeechProvider.js';
 import { assertOperatorTextAccess } from './SceneTranscriptionService.js';
 import { getAuthRuntime } from '../../config/authPolicy.js';
-import { AudioAssetService, alignCueSpeech, normalizeSeedWav, trimSilentCueTail } from '../assets/AudioAssetService.js';
+import { AudioAssetService, inspectWav, alignCueSpeech, normalizeSeedWav, trimSilentCueTail } from '../assets/AudioAssetService.js';
 const speechProcessId = randomUUID();
 function isDubTake(record) {
   return record.operation === 'speech' && record.model?.adapterKey === 'seed-speech' &&
@@ -33,7 +34,8 @@ function uncertainDub(record) {
 }
 export class SpeechGenerationService {
   constructor({ repository = new SpeechOperationRepository(), credits = creditApplicationService, queue = queueManager,
-    provider = new GeminiSpeechProvider(), seedProvider = new SeedSpeechProvider(), assets = new AudioAssetService(), catalog = loadSpeechCatalog, available = assertSpeechAvailable, runtime = getAuthRuntime } = {}) {
+    provider = new GeminiSpeechProvider(), seedProvider = new SeedSpeechProvider(), arkProvider = new ModelArkSpeechProvider(), assets = new AudioAssetService(), catalog = loadSpeechCatalog, available = assertSpeechAvailable, runtime = getAuthRuntime } = {}) {
+    this.arkProvider = arkProvider;
     Object.assign(this, { repository, credits, queue, provider, seedProvider, assets, loadCatalog: catalog, available, runtime });
   }
   catalog() { return this.loadCatalog(); }
@@ -203,6 +205,9 @@ export class SpeechGenerationService {
       const referenceId = record.referenceAssetId || record.sourceAssetId;
       const referenceBytes = referenceId ? await this.assets.referenceClip(actorContext, referenceId,
         record.model.limits.referenceSeconds, this.catalog().policy.maxAudioBytes) : undefined;
+      if (record.model.transport === 'modelark-audio' && (referenceId || record.snapshot.voiceKind === 'custom') &&
+          (!referenceBytes || inspectWav(referenceBytes).durationMs < record.model.limits.minReferenceSeconds * 1000))
+        throw speechError('speech_invalid_reference', 422);
       if (record.providerConnectionId && record.providerConnectionId !== this.connectionId()) throw speechError('speech_provider_connection_changed', 409);
       if (record.operation === 'voice_design' && record.model.designDirectorModel && this.seedProvider.prepareDesign) {
         const snapshot = await this.seedProvider.prepareDesign(record.snapshot, record.model);
@@ -221,7 +226,8 @@ export class SpeechGenerationService {
           providerResponseId: voice.id, voiceExpiresAt: voice.expire_time || null });
         return await this.finishDesign(record, actorContext, voice);
       }
-      const adapter = record.model.adapterKey === 'seed-speech' ? this.seedProvider : this.provider;
+      const adapter = record.model.transport === 'modelark-audio' ? this.arkProvider :
+        record.model.adapterKey === 'seed-speech' ? this.seedProvider : this.provider;
       const result = await adapter.generate({ ...record.snapshot, voiceId: record.resolvedVoiceId || record.snapshot.voiceId },
         record.model, this.catalog().policy.maxAudioBytes, record.id.replace(/^speech_/, ''), referenceBytes);
       let bytes = result.bytes;
@@ -234,6 +240,10 @@ export class SpeechGenerationService {
           return await this.releaseRejectedDesign(record, actorContext, error.code, 'speech_unusable_preview',
             { providerResponseId: result.providerResponseId, usage: result.usage });
         }
+        if (record.operation === 'voice_design' && !record.sourceAssetId && record.model.limits.minReferenceSeconds &&
+            inspectWav(bytes).durationMs < record.model.limits.minReferenceSeconds * 1000)
+          return await this.releaseRejectedDesign(record, actorContext, 'speech_invalid_reference', 'speech_unusable_preview',
+            { providerResponseId: result.providerResponseId, usage: result.usage });
         const target = record.snapshot.targetDurationMs;
         if (record.operation === 'speech' && target !== undefined) {
           if (record.snapshot.speechWindows) {

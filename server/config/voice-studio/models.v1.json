@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "voice-studio-2026-11-22-v6",
+  "catalogVersion": "voice-studio-2026-12-19-v7",
   "defaultModelId": "gemini-3.8-flash-tts",
   "models": [{
     "id": "gemini-3.8-flash-tts", "providerId": "gemini", "adapterKey": "gemini-speech",
@@ -21,6 +21,20 @@
       }
     },
     "limits": {"promptCharacters": 3000, "originalSeconds": 120, "referenceSeconds": 30},
+    "defaults": {"language": "th", "format": "wav", "sampleRateHz": 24000}
+  }, {
+    "id": "dola-seed-audio-1-5", "providerId": "byteplus-seed-speech", "adapterKey": "seed-speech",
+    "transport": "modelark-audio", "providerModelId": "dola-seed-audio-1-5-261128",
+    "displayName": "Dola Seed Audio 1.5", "enabled": true,
+    "designDirectorModel": "gpt-6-luna", "directionTranslationModel": "gemini-3.5-flash-lite",
+    "capabilities": {"singleSpeaker": true, "turnStyle": true, "inlineVocalEvents": false, "voiceDesign": true, "customVoiceSynthesis": true, "designSources": ["description", "reference"], "languages": ["th", "zh", "zh-CN", "zh-TW", "en"], "outputFormats": ["wav"], "sampleRatesHz": [24000],
+      "audioControls": {
+        "speech_rate": {"min": -50, "max": 100, "step": 1, "default": 0},
+        "loudness_rate": {"min": -50, "max": 100, "step": 1, "default": 0},
+        "pitch_rate": {"min": -12, "max": 12, "step": 1, "default": 0}
+      }
+    },
+    "limits": {"promptCharacters": 3000, "originalSeconds": 360, "referenceSeconds": 30, "minReferenceSeconds": 2},
     "defaults": {"language": "th", "format": "wav", "sampleRateHz": 24000}
   }]
 }

@@ -16,6 +16,7 @@ const audioControlSchema = z.object({
   min: z.number().int(), max: z.number().int(), step: z.number().int().positive(), default: z.number().int(),
 });
 export const rowSchema = z.object({
+  modelId: z.string().optional(),
   id: z.string(),
   enabled: z.boolean(),
   characterPresetId: z.string(),
@@ -94,11 +95,13 @@ export const catalogSchema = z.object({
       id: z.string(),
       displayName: z.string(),
       providerId: z.string(),
+      limits: z.object({minReferenceSeconds:z.number().optional()}).optional(),
       enabled: z.boolean().optional(),
       available: z.boolean().optional(),
       capabilities: z
         .object({
           voiceDesign: z.boolean().optional(),
+          designSources: z.array(z.string()).optional(),
           customVoiceSynthesis: z.boolean().optional(),
           audioControls: z.object({
             speech_rate: audioControlSchema.optional(),

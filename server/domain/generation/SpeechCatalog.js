@@ -3,6 +3,7 @@ import { getProviderRegistry, getConfiguredSecret } from '../../providers/Provid
 import { providerAvailabilityPolicyService } from '../admin-configuration/ProviderAvailabilityPolicyService.js';
 import { speechError } from './SpeechRequestCompiler.js';
 import { seedSpeechCredentials } from '../../providers/SeedSpeechProvider.js';
+import { arkSpeechCredentials } from '../../providers/ModelArkSpeechProvider.js';
 export function loadSpeechCatalog() {
   try {
     const load = name => JSON.parse(readFileSync(new URL(`../../config/voice-studio/${name}.v1.json`, import.meta.url), 'utf8'));
@@ -25,11 +26,13 @@ export function loadSpeechCatalog() {
     for (const model of models.models) if (!(model.adapterKey === 'gemini-speech' && model.providerId === 'gemini'
       && positive(model.limits?.inputTokens) && positive(model.limits?.outputTokens)
       || model.adapterKey === 'seed-speech' && model.providerId === 'byteplus-seed-speech'
+      && (model.transport === undefined || (model.transport === 'modelark-audio'
+        && positive(model.limits?.minReferenceSeconds) && model.limits.minReferenceSeconds <= model.limits.referenceSeconds))
       && typeof model.providerModelId === 'string' && positive(model.limits?.promptCharacters)
       && positive(model.limits?.referenceSeconds) && model.limits.referenceSeconds <= 30
       && Array.isArray(model.capabilities?.designSources) && model.capabilities.designSources.includes('description')
       && model.capabilities.designSources.includes('reference')
-      && positive(model.limits?.originalSeconds) && model.limits.originalSeconds <= 120)
+      && positive(model.limits?.originalSeconds) && model.limits.originalSeconds <= (model.transport === 'modelark-audio' ? 360 : 120))
       || typeof model.id !== 'string' || !/^[a-z0-9._-]+$/.test(model.id) || typeof model.displayName !== 'string'
       || typeof model.enabled !== 'boolean' || !Array.isArray(model.capabilities?.languages) || !model.capabilities.languages.length) throw new Error('Invalid model');
     for (const model of models.models) {
@@ -47,7 +50,8 @@ export function loadSpeechCatalog() {
   } catch { throw speechError('speech_catalog_unavailable', 503); }
 }
 export function assertSpeechAvailable(model) {
-  const provider = model.adapterKey === 'seed-speech' ? seedSpeechCredentials : getProviderRegistry().getProvider(model.providerId);
+  const provider = model.transport === 'modelark-audio' ? arkSpeechCredentials :
+    model.adapterKey === 'seed-speech' ? seedSpeechCredentials : getProviderRegistry().getProvider(model.providerId);
   if (!provider || provider.enabled === false || !getConfiguredSecret(process.env, provider)) throw speechError('speech_provider_unavailable', 503);
   providerAvailabilityPolicyService.assertAvailable({ providerId: model.providerId, modelId: model.id, workflow: 'voice-studio.speech' });
 }

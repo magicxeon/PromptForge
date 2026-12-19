@@ -3,7 +3,9 @@
 Parent: [Basic release](000-master.md). Configuration source implemented.
 The example below explains the schema; actual validated files and README are authoritative.
 The Gemini adapter uses provider key `gemini`. The Dub & Sub adapter uses `byteplus-seed-speech`,
-model alias `dola-seed-audio` and provider model `seed-audio-1.0`. Model languages live at
+model alias `dola-seed-audio` for 1.0 multilingual. The separate `dola-seed-audio-1-5`
+entry uses ModelArk transport with `ARK_API_KEY`, private 2–30 second reference audio
+and original duration in milliseconds converted to seconds for settlement. Model languages live at
 `capabilities.languages`. Seed speaker entries list compatible languages in `voices.v1.json`.
 Both providers run through the same Voice Studio row quote, generation and take lifecycle.
 

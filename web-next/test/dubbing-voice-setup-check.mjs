@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 const server = await createServer({ root: "web-next", configFile: "web-next/vite.config.ts",
-  server: { host: "127.0.0.1", port: 0, hmr: false } });
+  server: { host: "127.0.0.1", port: 0, strictPort:false, hmr: false } });
 await server.listen();
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? {channel:process.env.PLAYWRIGHT_CHANNEL} : {});
 const modelId = "dola-seed-audio";
@@ -47,7 +47,8 @@ try {
       if (path === "/api/auth/config") return json({ contractVersion: 1, authMode: "development_bypass", methods: { password: false, emailOtp: false, google: false, facebook: false }, csrfToken: "fixture", policy: { otpDigits: 6, otpExpiresSeconds: 300, resendSeconds: 30, passwordMinLength: 8, passwordMaxLength: 128 }, legal: { termsVersion: null, privacyVersion: null } });
       if (path === "/api/me") return json({ userId: "test", username: "test", displayName: "Test", role: "admin", authMode: "development_bypass", accountStatus: "active" });
       if (path.endsWith("/catalog")) return json({ catalogVersion: "1", defaultModelId: modelId,
-        models: [{ id: modelId, providerId: "byteplus", displayName: "Seed", capabilities: { languages: ["th","en"], voiceDesign: true } }],
+        models: [{ id: modelId, providerId: "byteplus", displayName: "Seed", capabilities: { languages: ["th","en"], voiceDesign: true } },
+          { id: modelId+"-1-5", providerId:"byteplus-seed-speech", displayName:"Seed 1.5", capabilities:{languages:["th","en"],voiceDesign:true}, limits:{minReferenceSeconds:2} }],
         policy: { maxRows: 20, maxTextLength: 2000, maxStyleLength: 400, inlineTags: [] }, voices: [] });
       if (method === "DELETE" && path.includes("/custom-voices/")) {
         deletions.push(route.request().postDataJSON());
@@ -90,6 +91,12 @@ try {
     for (const source of ["description", "reference"]) {
       const name = source + " " + width;
       await page.getByRole("button", { name: "Create dubbing voice" }).click();
+      const selectModel = page.getByLabel("Voice model");
+      await selectModel.selectOption(modelId+"-1-5");
+      await page.getByRole("radio",{name:"Reference audio"}).check();
+      await page.getByText("Minimum length 2 seconds").waitFor();
+      await page.getByRole("radio").first().check();
+      await selectModel.selectOption(modelId);
       await page.getByLabel("Voice name", { exact: true }).fill(name);
       if (source === "reference") {
         await page.getByRole("radio", { name: "Reference audio" }).check();

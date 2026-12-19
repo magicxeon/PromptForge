@@ -391,8 +391,8 @@ function Work({ initial }: { initial: Project }) {
       }}
       setup={inVoiceSetup} openSetup={() => navigate("/dub-sub/projects/" + p.id + "/setup/voices")}
       returnToEditor={() => navigate("/dub-sub/projects/" + p.id, { replace: true })}
-      onClose={() => setCasting(false)} onSave={async (speakerProfiles, characterMappings) => {
-        edit({ speakerProfiles, characterMappings }); return model.save();
+      onClose={() => setCasting(false)} onSave={async (speakerProfiles, characterMappings, voiceModelId) => {
+        edit({ speakerProfiles, characterMappings, voiceModelId }); return model.save();
       }} />}
     <section hidden={inVoiceSetup} className={inVoiceSetup ? "dub-editor-away" : "dub-editor"}>
       {confirmation.modal}
@@ -949,6 +949,8 @@ function Work({ initial }: { initial: Project }) {
                   key={cue.id + lang}
                   projectId={p.id}
                   cueId={cue.id}
+                  projectModelId={p.voiceModelId} voiceModelId={cue.voiceModelId}
+                  onModelChange={voiceModelId => update({...cue,voiceModelId})}
                   targetMs={cue.endMs - cue.startMs}
                   speechHorizon={speechHorizonMs(p,cue,lang)}
                   cueStartMs={cue.startMs}

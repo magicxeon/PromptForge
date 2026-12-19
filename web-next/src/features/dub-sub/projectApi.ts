@@ -18,6 +18,7 @@ const binding = z.object({
   usesSpeakerMapping: z.boolean().optional(),
 });
 const take = z.object({
+  modelId: z.string().optional(),
   confirmedOverrunMs: z.number().int().positive().optional(),
   internalPausesAccepted: z.boolean().optional(),
   id: z.string(),
@@ -26,6 +27,7 @@ const take = z.object({
 });
 const cue = z
   .object({
+    voiceModelId: z.string().nullish(),
     id: z.string(),
     startMs: z.number(),
     endMs: z.number(),
@@ -94,6 +96,7 @@ const summary = z
   })
   .passthrough();
 export const project = summary.extend({
+  voiceModelId: z.string().nullish(),
   mediaUrl: z.string().nullish(),
   hasAudio: z.boolean().optional(),
   speakerProfiles: z.record(z.string(), z.object({
@@ -189,6 +192,7 @@ export const projectsApi = {
         tracks: p.tracks,
         targetLanguages: p.targetLanguages,
         characterMappings: p.characterMappings,
+        voiceModelId: p.voiceModelId,
         speakerProfiles: p.speakerProfiles,
         mixer: p.mixer,
         loudness: p.loudness,

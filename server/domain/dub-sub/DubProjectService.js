@@ -12,6 +12,7 @@ import {
   label,
   languages,
   normalizeCues,
+  assertDubModel,
   sourceLanguage,
   speakerSettings,
   targetList,
@@ -177,7 +178,10 @@ export class DubProjectService {
   }
   async create(actor, body, reauthorize) {
     const targets = targetList(body.targetLanguages ?? ["th"]);
+    if (body.voiceModelId != null)
+      assertDubModel(await this.voiceStudio.catalog(actor), body.voiceModelId, targets);
     const values = {
+      ...(body.voiceModelId != null && { voiceModelId: body.voiceModelId }),
       name: label(body.name, 100, true).trim(),
       languageStyle: label(
         body.languageStyle === undefined ? "" : body.languageStyle,
@@ -311,6 +315,20 @@ export class DubProjectService {
         )
       : undefined;
     assertUnlocked(previous, tracks, cues || previous.cues);
+    // Preserve saved assignments if the provider is temporarily offline.
+    const changedModels = new Set();
+    if (body.voiceModelId != null && body.voiceModelId !== previous.voiceModelId)
+      changedModels.add(body.voiceModelId);
+    if (cues) {
+      const previousModels = new Map(previous.cues.map(c => [c.id, c.voiceModelId]));
+      for (const cue of cues)
+        if (cue.voiceModelId && cue.voiceModelId !== previousModels.get(cue.id))
+          changedModels.add(cue.voiceModelId);
+    }
+    if (changedModels.size) {
+      const catalog = await this.voiceStudio.catalog(actor);
+      for (const modelId of changedModels) assertDubModel(catalog, modelId, targets);
+    }
     const commit = () =>
       this.repo.mutate(actor, id, body.revision, (p) => {
         if (busy()) throw dubError("dub_operation_busy", 429);
@@ -321,6 +339,8 @@ export class DubProjectService {
         if (body.storyContext !== undefined)
           p.storyContext = label(body.storyContext, 2000).trim();
         p.targetLanguages = targets;
+        if (body.voiceModelId === null) delete p.voiceModelId;
+        else if (body.voiceModelId !== undefined) p.voiceModelId = body.voiceModelId;
         Object.assign(p, settings);
         if (body.sourceLanguage !== undefined) {
           p.sourceLanguage = sourceLanguage(body.sourceLanguage);

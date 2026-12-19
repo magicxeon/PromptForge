@@ -76,6 +76,25 @@ test('audio script lists filter owned documents before pagination and keep exist
   assert.deepEqual((await service.list('documents',actor,query)).items.map(d=>d.id), [two.id]);
 });
 
+test('a script can override one row with Seed 1.5 without changing the other voice or reusing an incompatible reference', async t => {
+  const {service,repository}=await fixture(t);
+  service.generation.speechCatalog=loadSpeechCatalog;
+  const models=['dola-seed-audio','dola-seed-audio-1-5'];
+  let doc=await service.createDocument(actor,{kind:'audio-script',language:'th'});
+  const rows=[];
+  for (const modelId of models) {
+    const voice=await repository.insert('customVoices',actor.userId,{name:modelId,modelId,language:'th',operationId:modelId,savedAt:new Date().toISOString()});
+    const speaker=await service.character(actor,{name:modelId,voiceKind:'custom',voiceId:voice.id});
+    rows.push({...doc.rows[0],id:speaker.id,text:'Hello',characterPresetId:speaker.id,...(rows.length && {modelId})});
+  }
+  doc=await service.updateDocument(actor,doc.id,{expectedRevision:doc.revision,rows});
+  doc=await service.getDocument(actor,doc.id);
+  for (const [i,row] of doc.rows.entries())
+    assert.equal((await service.quote(actor,doc.id,row.id,{expectedRevision:doc.revision})).snapshot.modelId,models[i]);
+  doc=await service.updateDocument(actor,doc.id,{expectedRevision:doc.revision,rows:[rows[0],{...rows[1],modelId:null}]});
+  await assert.rejects(service.quote(actor,doc.id,rows[1].id,{expectedRevision:doc.revision}),{code:'dub_voice_required'});
+});
+
 test('audio script edits retain takes, require explicit reacceptance and recover an active row by ID', async t => {
   const {service, repository} = await fixture(t);
   service.generation.speechCatalog = loadSpeechCatalog;

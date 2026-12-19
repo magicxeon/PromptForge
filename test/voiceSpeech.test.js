@@ -9,6 +9,7 @@ import { inspectWav, normalizeSeedWav, trimSilentCueTail, alignCueSpeech, AudioA
 import { quoteSpeechPrice, settleSpeechPrice } from '../server/domain/credits/SpeechPricing.js';
 import { GeminiSpeechProvider } from '../server/providers/GeminiSpeechProvider.js';
 import { SeedSpeechProvider } from '../server/providers/SeedSpeechProvider.js';
+import { ModelArkSpeechProvider } from '../server/providers/ModelArkSpeechProvider.js';
 import { directSeedAudition } from '../server/domain/generation/SeedAuditionDirection.js';
 
 test('a rejected Luna request still prepares the original Thai audition for Seed', async () => {
@@ -265,6 +266,68 @@ test('concurrent sample registration keeps only the deduplicated asset bytes',as
   const [a,b]=await Promise.all([assets.register(inputs),assets.register(inputs)]);
   assert.equal(a.outputAssetId,b.outputAssetId);
   assert.equal((await readdir(path.join(directory,'voice-studio'))).length,1);
+});
+test('ModelArk Seed 1.5 sends only its own reference, retrieves private WAV and prices original milliseconds',async()=>{
+  const catalog=loadSpeechCatalog();
+  const model=catalog.models.find(m=>m.id==='dola-seed-audio-1-5');
+  const input={...snapshot,modelId:model.id,voiceKind:'custom',language:'th',documentKind:'audio-script',text:'Hello'};
+  const voice={model,snapshot:{language:'th'}};
+  assert.throws(()=>compileSpeechRequest(input,catalog,{...voice,model:{...model,id:'dola-seed-audio'}}),{code:'speech_invalid_input'});
+  const compiled=compileSpeechRequest(input,catalog,voice);
+  const ref=Buffer.concat([wav().subarray(0,44),Buffer.alloc(96000)]);
+  ref.writeUInt32LE(ref.length-8,4); ref.writeUInt32LE(96000,40);
+  const url='https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/test.wav';
+  let output=url;
+  const provider=new ModelArkSpeechProvider({apiKey:'fixture',fetchImpl:async(endpoint,opts)=>{
+    assert.equal(opts.redirect,'error');
+    if(opts.method==='POST'){
+      assert.equal(endpoint,'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations');
+      assert.equal(opts.headers.Authorization,'Bearer fixture');
+      const body=JSON.parse(opts.body);
+      assert.equal(body.model,'dola-seed-audio-1-5-261128');
+      assert.equal(body.audio_config.sample_rate,24000);
+      assert.equal(body.output_format,'wav');
+      assert.equal(body.content[1].role,'reference_audio');
+      assert.equal(body.content[1].audio_url.url,'data:audio/wav;base64,'+ref.toString('base64'));
+      return Response.json({model:body.model,id:'example',usage:{duration_ms:2500},content:{audios:[{url:output}]}});
+    }
+    assert.equal(opts.headers,undefined);
+    assert.equal(String(endpoint),url);
+    return new Response(ref);
+  }});
+  const run=()=>provider.generate(compiled.snapshot,model,100000,'request',ref);
+  const result=await run();
+  assert.deepEqual(result.bytes,ref);
+  const policy=JSON.parse(await readFile(new URL('../server/config/credit-pricing-policy.json',import.meta.url),'utf8'));
+  const quote=quoteSpeechPrice(policy,{modelId:model.id,...model.limits},Date.parse('2026-12-19'));
+  assert.equal(quote.originalSeconds,360);
+  assert.throws(()=>settleSpeechPrice(quote,{original_duration:360.001}),{code:'speech_usage_reconciliation_required'});
+  assert.throws(()=>settleSpeechPrice(quote,{}),{code:'speech_usage_reconciliation_required'});
+  assert.equal(settleSpeechPrice(quote,result.usage).providerCostUsd,2.5*.0025);
+  output='https://untrusted.invalid/test.wav';
+  await assert.rejects(run(),{code:'speech_invalid_output'});
+  provider.fetch=async()=>new Response(null,{status:429});
+  await assert.rejects(run(),{code:'speech_provider_http_429'});
+  provider.fetch=async()=>{throw new DOMException('timeout','TimeoutError')};
+  await assert.rejects(run(),{code:'speech_provider_timeout'});
+});
+test('short 1.5 preview releases the reservation unless an eligible original reference is retained',async()=>{
+  const model=loadSpeechCatalog().models.find(m=>m.id==='dola-seed-audio-1-5');
+  const ref=Buffer.concat([wav().subarray(0,44),Buffer.alloc(96000)]);
+  ref.writeUInt32LE(ref.length-8,4); ref.writeUInt32LE(96000,40);
+  for(const retained of [false,true]){
+    const record={id:'speech_test',ownerUserId:actorContext.userId,model,operation:'voice_design',reservationId:'hold',
+      snapshot:{sourceType:retained?'reference':'description'},sourceAssetId:retained?'original':undefined};
+    const calls=[];
+    const service=new SpeechGenerationService({available(){},seedProvider:{},
+      repository:{update:async(id,owner,patch)=>Object.assign(record,patch)},
+      arkProvider:{generate:async()=>({bytes:wav(),providerResponseId:'audio',usage:{original_duration:1}})},
+      assets:{referenceClip:async()=>ref,register:async()=>{calls.push('register');return {outputAssetId:'sample'}}},
+      credits:{captureSpeech:async()=>calls.push('capture'),refundForJob:async()=>calls.push('refund')}});
+    const result=await service.execute(record,actorContext);
+    assert.equal(result.status,retained?'succeeded':'failed');
+    assert.deepEqual(calls,retained?['register','capture']:['refund']);
+  }
 });
 function wav() {
   const b = Buffer.alloc(48); b.write('RIFF'); b.writeUInt32LE(40, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);

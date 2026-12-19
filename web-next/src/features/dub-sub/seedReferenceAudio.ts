@@ -2,7 +2,7 @@ import config from "./dubbing-voice-config.json";
 
 // Seed receives the same bounded mono PCM16 WAV for quote and synthesis.
 // Keep the recording in memory only while the user is preparing this voice.
-export async function prepareSeedReference(file: File): Promise<string> {
+export async function prepareSeedReference(file: File, minSeconds = 0): Promise<string> {
   const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
   if (!config.acceptedReferenceExtensions.includes(ext) || !file.size || file.size > config.maximumReferenceBytes)
     throw new Error("referenceFile");
@@ -10,7 +10,7 @@ export async function prepareSeedReference(file: File): Promise<string> {
   const audio = await decoder.decodeAudioData(await file.arrayBuffer()).catch(() => {
     throw new Error("referenceFile");
   });
-  if (audio.duration > config.maximumReferenceSeconds || audio.length === 0)
+  if (audio.duration > config.maximumReferenceSeconds || audio.duration < minSeconds || audio.length === 0)
     throw new Error("referenceDuration");
   const bytes = new Uint8Array(44 + audio.length * 2);
   const header = new DataView(bytes.buffer);

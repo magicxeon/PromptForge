@@ -19,7 +19,7 @@ function scriptModel(catalog, modelId, language) {
 }
 function rowInputKey(document, row, character) {
   const fields = object => Object.keys(object || {}).sort().filter(k => object[k] !== '').map(k => [k, object[k]]);
-  const input = [document.modelId, document.language, row.characterPresetId, character?.voiceKind, character?.voiceId,
+  const input = [row.modelId ?? document.modelId, document.language, row.characterPresetId, character?.voiceKind, character?.voiceId,
     row.text, fields(row.delivery), fields(row.audioConfig)];
   if (row.targetDurationMs) input.push(row.targetDurationMs);
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -135,7 +135,8 @@ export class VoiceStudioApplicationService {
         if (row.speechWindows !== undefined || row.boundaryTimingOnly) throw voiceError('voice_invalid_rows');
         if (row.pauseAfterMs !== undefined && (!Number.isSafeInteger(row.pauseAfterMs) || row.pauseAfterMs < 0 ||
             row.pauseAfterMs > policy.maxPauseAfterMs)) throw voiceError('voice_invalid_pause');
-        audioConfigs.set(row.id,speechAudioConfig(row.audioConfig,model));
+        const effective = row.modelId == null ? model : scriptModel(catalog, string(row.modelId,160), body.language ?? previous.language);
+        audioConfigs.set(row.id,speechAudioConfig(row.audioConfig,effective));
         if ((row.selectedTakeId ?? null) !== (previousRows.get(row.id)?.selectedTakeId ?? null) &&
             row.id !== selectionRowId) throw voiceError('voice_invalid_take');
       }
@@ -170,6 +171,7 @@ export class VoiceStudioApplicationService {
         record.loudness = loudnessSettings(body.loudness, () => voiceError('voice_invalid_rows'));
       const storedRows = new Map(record.rows.map(row => [row.id,row]));
       record.rows = rows.map(r => ({ id: r.id, enabled: r.enabled, characterPresetId: r.characterPresetId || '', text: r.text, delivery: structuredClone(r.delivery),
+        ...(model && r.modelId && {modelId:r.modelId}),
         ...(model && {pauseAfterMs:r.pauseAfterMs ?? 0, audioConfig:audioConfigs.get(r.id)}),
         ...(r.targetDurationMs > 0 && { targetDurationMs: r.targetDurationMs }),
         ...(r.speechTailMs && {speechTailMs:r.speechTailMs}),
@@ -216,9 +218,10 @@ export class VoiceStudioApplicationService {
     const script = document.kind === audioScript;
     const custom = character.voiceKind === 'custom'
       ? await this.customVoices.resolve(actor, character.voiceId, {selection:script}) : null;
-    if (script && (!custom || custom.language !== document.language || custom.modelId !== document.modelId))
+    const modelId = (script && row.modelId) || document.modelId;
+    if (script && (!custom || custom.language !== document.language || custom.modelId !== modelId))
       throw voiceError('dub_voice_required',422);
-    return { documentId:id,rowId,text:row.text,delivery:row.delivery,voiceId:character.voiceId,modelId:document.modelId,language:document.language,
+    return { documentId:id,rowId,text:row.text,delivery:row.delivery,voiceId:character.voiceId,modelId,language:document.language,
       ...(document.kind === audioScript && {documentKind:audioScript, audioConfig:row.audioConfig}),
       ...(row.targetDurationMs !== undefined && { targetDurationMs: row.targetDurationMs }),
       ...(row.speechWindows && {speechWindows:row.speechWindows}),
@@ -251,15 +254,15 @@ export class VoiceStudioApplicationService {
     if (character.archivedAt) throw voiceError('voice_record_not_found',404);
     if (language && character.voiceKind === 'custom') {
       const preset = await this.customVoices.resolve(actor, character.voiceId, { selection: true });
-      if (preset.modelId === 'dola-seed-audio' && preset.language !== language) throw voiceError('voice_language_mismatch', 400);
+      if (preset.modelId.startsWith('dola-seed-audio') && preset.language !== language) throw voiceError('voice_language_mismatch', 400);
     }
     return {id:character.id,name:character.name};
   }
-  async getSeedDubCasting(actor, id, language) {
+  async getSeedDubCasting(actor, id, language, modelId = 'dola-seed-audio') {
     const character = await this.repo.get('characters', id, owner(actor));
     if (character.archivedAt || character.voiceKind !== 'custom') throw voiceError('dub_voice_required', 422);
     const voice = await this.customVoices.resolve(actor, character.voiceId, {selection:true});
-    if (voice.modelId !== 'dola-seed-audio' || voice.language !== language) throw voiceError('dub_voice_required', 422);
+    if (!['dola-seed-audio','dola-seed-audio-1-5'].includes(modelId) || voice.modelId !== modelId || voice.language !== language) throw voiceError('dub_voice_required', 422);
     return { characterRevision: character.revision, voiceId: voice.id, voiceRevision: voice.revision };
   }
   async dubVoiceIndex(actor, kind) {

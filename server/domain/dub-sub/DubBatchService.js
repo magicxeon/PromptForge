@@ -4,7 +4,7 @@ import { workspaceCreditDecision } from "../credits/WorkspaceCreditPolicy.js";
 import { fitTakeOffset } from "./fitTakeOffset.js";
 import { bufferedTiming, fitsSpeechTail, speechHorizonMs, takePlacement } from "./takePlacement.js";
 
-const modelId = "dola-seed-audio";
+import { assertDubModel, defaultDubModel } from "./projectFields.js";
 const fingerprint = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -15,7 +15,7 @@ function hasCandidate(item) {
 
 async function castStillMatches(voice,actor,item,language) {
   try {
-    return fingerprint(await voice.getSeedDubCasting(actor,item.characterId,language))===item.castSignature;
+    return fingerprint(await voice.getSeedDubCasting(actor,item.characterId,language,item.modelId ?? defaultDubModel))===item.castSignature;
   } catch (error) {
     if (["voice_record_not_found","voice_language_mismatch","dub_voice_required"].includes(error.code)) return false;
     throw error;
@@ -24,7 +24,9 @@ async function castStillMatches(voice,actor,item,language) {
 
 function place(cue, language, take, offsetMs, primaryLanguage, internalPausesAccepted=false) {
   return {...cue,offsetMs,takes:{...cue.takes,[language]:{
-    id:take.id,audioUrl:take.audioUrl,durationMs:take.durationMs,...(internalPausesAccepted && {internalPausesAccepted:true})
+    id:take.id,audioUrl:take.audioUrl,durationMs:take.durationMs,
+    ...(take.inputSnapshot?.modelId && {modelId:take.inputSnapshot.modelId}),
+    ...(internalPausesAccepted && {internalPausesAccepted:true})
   }},...(language===primaryLanguage && {selectedTakeId:take.id})};
 }
 
@@ -37,7 +39,10 @@ function placeBatchTake(cue, language, take, offsetMs, project, internalPausesAc
 
 function lineInput(project, cue, language) {
   const binding = cue.voiceBindings?.[language];
+  const modelId = cue.voiceModelId ?? project.voiceModelId ?? defaultDubModel;
   return {
+    // Existing 1.0 jobs must keep their original input fingerprint on resume.
+    ...(modelId !== defaultDubModel && { modelId }),
     text: (
       binding?.dubText ??
       cue.translations?.[language] ??
@@ -64,8 +69,9 @@ function view(batch) {
     language: batch.language,
     status: batch.status,
     totalCredits: batch.totalCredits,
-    items: batch.items.map(({ cueId, status, errorCode, durationMs, targetMs, operationId, internalPausesAccepted }) => ({
+    items: batch.items.map(({ cueId, status, modelId = defaultDubModel, errorCode, durationMs, targetMs, operationId, internalPausesAccepted }) => ({
       cueId,
+      modelId,
       status,
       ...(errorCode === "dub_take_rhythm_pause" && operationId && {takeId:operationId}),
       ...(internalPausesAccepted && {internalPausesAccepted:true}),
@@ -164,7 +170,9 @@ export class DubBatchService {
       const voice = this.projects.voiceStudio;
       const catalog = await voice.catalog(actor);
       const cast = new Map();
-      const lines = [];
+      const chunks = [];
+      const openChunks = new Map();
+      const chunkSize = catalog.policy.maxRows || 100;
       const reusable = [];
       const priorItems = new Map(previous?.items.map(i=>[i.cueId,i]));
       for (const cue of cues) {
@@ -175,20 +183,31 @@ export class DubBatchService {
         )
           throw dubError("dub_batch_text_required", 422);
         if (!input.characterId) throw dubError("dub_batch_voice_required", 422);
-        if (!cast.has(input.characterId)) {
+        const modelId = input.modelId ?? defaultDubModel;
+        const castKey = JSON.stringify([input.characterId, modelId]);
+        if (!cast.has(castKey)) {
+          assertDubModel(catalog, modelId, [language]);
           try {
             cast.set(
-              input.characterId,
-              await voice.getSeedDubCasting(actor, input.characterId, language),
+              castKey,
+              await voice.getSeedDubCasting(actor, input.characterId, language, modelId),
             );
           } catch {
             throw dubError("dub_batch_voice_required", 422);
           }
         }
         const prior = priorItems.get(cue.id);
-        if (mode==="missing" && prior && hasCandidate(prior)) {
+        if (mode==="missing" && prior && hasCandidate(prior) && (prior.modelId ?? defaultDubModel) === modelId) {
           reusable.push({...prior,status:"pending",fromExisting:true,errorCode:undefined});
-        } else lines.push({ cueId: cue.id, input });
+          continue;
+        }
+        let chunk = openChunks.get(modelId);
+        if (!chunk || chunk.length >= chunkSize) {
+          chunk = [];
+          openChunks.set(modelId, chunk);
+          chunks.push({modelId, chunk});
+        }
+        chunk.push({cueId: cue.id, input, castKey});
       }
       const rhythms = await this.projects.analyzeSourceRhythms(this.projects,actor,project,cues,verify);
       const batch = {
@@ -203,10 +222,8 @@ export class DubBatchService {
         totalCredits: free ? null : 0,
         items: reusable,
       };
-      const chunkSize = catalog.policy.maxRows || 100;
-      for (let start = 0; start < lines.length; start += chunkSize) {
+      for (const {modelId, chunk} of chunks) {
         await verify();
-        const chunk = lines.slice(start, start + chunkSize);
         const doc = await voice.createDocument(actor, {
           title: project.name,
           modelId,
@@ -225,7 +242,7 @@ export class DubBatchService {
             selectedTakeId: null,
           })),
         });
-        for (const { cueId, input } of chunk) {
+        for (const { cueId, input, castKey } of chunk) {
           const requestId = randomUUID();
           const quote = free
             ? null
@@ -241,13 +258,14 @@ export class DubBatchService {
           }
           batch.items.push({
             cueId,
+            modelId,
             status: "pending",
             documentId: doc.id,
             rowId: cueId,
             documentRevision: configured.revision,
             characterId: input.characterId,
             signature: fingerprint(input),
-            castSignature: fingerprint(cast.get(input.characterId)),
+            castSignature: fingerprint(cast.get(castKey)),
             requestId,
             operationId: quote?.id || "speech_" + requestId,
           });
@@ -455,6 +473,7 @@ export class DubBatchService {
             actor,
             item.characterId,
             batch.language,
+            item.modelId ?? defaultDubModel,
           );
         } catch {
           return setStatus("failed", "dub_batch_voice_required");
@@ -503,6 +522,8 @@ export class DubBatchService {
       if (!unchanged || !op.take)
         return setStatus("failed", "dub_batch_changed");
       const take = op.take;
+      if (take.inputSnapshot?.modelId && take.inputSnapshot.modelId !== (item.modelId ?? defaultDubModel))
+        return setStatus("failed", "dub_batch_changed");
       const {offsetMs,errorCode,targetMs} = await fitTakeOffset(
         project,cue,batch.language,take,voice,actor,batch.acceptRhythmMismatch === true,false,true,
       );
@@ -520,6 +541,7 @@ export class DubBatchService {
                   operationId: item.operationId,
                   operationRevision: item.documentRevision,
                   characterId: item.characterId,
+                  modelId: item.modelId ?? defaultDubModel,
                   usesCueDelivery: true,
                   usesSpeakerMapping:
                     row.voiceBindings?.[batch.language]?.usesSpeakerMapping ||

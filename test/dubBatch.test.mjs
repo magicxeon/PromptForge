@@ -8,7 +8,9 @@ import { DubProjectService } from "../server/domain/dub-sub/DubProjectService.js
 import { withWebNextCreditPolicy } from "../server/domain/credits/WorkspaceCreditPolicy.js";
 import { webNextCreditRoute } from "../server/config/webNextProxy.js";
 import { bufferedTiming, speechHorizonMs, canExportTake, takePlacement } from "../server/domain/dub-sub/takePlacement.js";
-import { normalizeCues } from "../server/domain/dub-sub/projectFields.js";
+import { normalizeCues, tracksFor } from "../server/domain/dub-sub/projectFields.js";
+
+const seed10 = "dola-seed-audio", seed15 = "dola-seed-audio-1-5";
 
 test("last spike can release into available silence up to the next cue or media end", () => {
   const cue = {id:"a",startMs:1000,endMs:3000};
@@ -49,7 +51,9 @@ async function fixture(t, { free = true } = {}) {
     requests = [],
     documents = [];
   const voiceStudio = {
-    catalog: async () => ({ policy: { maxRows: 100, maxTextLength: 2000 } }),
+    catalog: async () => ({ policy: { maxRows: 100, maxTextLength: 2000 },
+      models: [seed10, seed15].map(id => ({id, enabled:true, adapterKey:"seed-speech",
+        capabilities:{languages:["th"],customVoiceSynthesis:true}})) }),
     getSeedDubCasting: async () => ({
       characterRevision: 1,
       voiceId: "private-preset",
@@ -110,6 +114,44 @@ async function fixture(t, { free = true } = {}) {
     noop,
   };
 }
+
+test("dub defaults and overrides persist and split quoted documents without reordering cues", async t => {
+  const f = await fixture(t, {free:false});
+  const voice = f.service.voiceStudio;
+  const models = [];
+  const original = voice.createDocument;
+  voice.createDocument = (actor, body) => { models.push(body.modelId); return original(actor, body); };
+  voice.getDubTake = async () => ({id:"original",durationMs:1000,audioUrl:"/old",inputSnapshot:{modelId:seed10}});
+  const project = await f.repo.mutate(f.actor, f.project.id, f.project.revision, p => {
+    p.tracks = tracksFor({}, ["th"]);
+    p.durationMs = 6000;
+  });
+  const update = body => f.service.update(f.actor, project.id, {revision:project.revision,...body});
+  await assert.rejects(update({voiceModelId:"fake"}), {code:"voice_model_unavailable"});
+  project.cues[1].voiceModelId = seed10;
+  const saved = await update({voiceModelId:seed15,cues:project.cues});
+  assert.equal(saved.voiceModelId, seed15);
+  assert.equal(saved.cues[1].voiceModelId, seed10);
+  assert.equal(saved.cues[0].takes.th.modelId, seed10);
+  const cast = voice.getSeedDubCasting;
+  voice.getSeedDubCasting = async (actor,id,language,model) => {
+    if (model === seed10) throw new Error("incompatible");
+    return cast(actor,id,language,model);
+  };
+  await assert.rejects(f.prepare("all"),{code:"dub_batch_voice_required"});
+  assert.equal(models.length, 0);
+  voice.getSeedDubCasting = cast;
+  const batch = await f.prepare("all");
+  assert.equal(batch.totalCredits, 9);
+  assert.deepEqual(models, [seed15,seed10]);
+  assert.deepEqual(f.documents.map(d => d.rows.map(r => r.id)), [["cue0","cue2"],["cue1"]]);
+  assert.deepEqual(batch.items.map(i => i.modelId), [seed15,seed10,seed15]);
+  const reset = await f.service.update(f.actor,project.id,{revision:saved.revision,voiceModelId:null,
+    cues:saved.cues.map(c => ({...c,voiceModelId:null}))});
+  assert.equal(reset.voiceModelId, undefined);
+  assert.equal(reset.cues[1].voiceModelId, undefined);
+  assert.equal(f.requests.length, 0);
+});
 
 test("confirming timed dialogue saves wording before a voice row exists", async t => {
   const f = await fixture(t);
@@ -186,7 +228,7 @@ test("a take exceeding its slot reports measured time and preserves the previous
   await f.step(batch.id);
   f.jobs.set(f.requests[0].quoteId,{status:"succeeded",take:{id:"long",audioUrl:"/long.wav",durationMs:2900}});
   const updated = await f.step(batch.id);
-  assert.deepEqual(updated.items[0],{cueId:"cue0",status:"needs_listen",errorCode:"dub_take_exceeds_window",durationMs:2900,targetMs:2000});
+  assert.deepEqual(updated.items[0],{cueId:"cue0",modelId:seed10,status:"needs_listen",errorCode:"dub_take_exceeds_window",durationMs:2900,targetMs:2000});
   assert.equal((await f.repo.get(f.actor,f.project.id)).cues[0].takes.th.id,"original");
 });
 
@@ -480,7 +522,7 @@ test("batch and manual selection honor offsets, project bounds and the export en
   const batch=await f.prepare("all");
   await f.step(batch.id);
   f.jobs.set(f.requests[0].quoteId,{status:"succeeded",take:{id:"late",audioUrl:"/late.wav",durationMs:1800}});
-  assert.deepEqual((await f.step(batch.id)).items[0],{cueId:"cue0",status:"needs_listen",errorCode:"dub_take_exceeds_window",durationMs:1800,targetMs:1700});
+  assert.deepEqual((await f.step(batch.id)).items[0],{cueId:"cue0",modelId:seed10,status:"needs_listen",errorCode:"dub_take_exceeds_window",durationMs:1800,targetMs:1700});
   assert.equal((await f.repo.get(f.actor,f.project.id)).cues[0].takes.th.id,"original");
   const cue={id:"cue",startMs:500,endMs:2500,offsetMs:300,takes:{th:{id:"late"}}};
   const project={durationMs:2500,targetLanguages:["th"],cues:[]};

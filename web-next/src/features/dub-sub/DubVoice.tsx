@@ -1,3 +1,4 @@
+import { VoiceModel, seedModels, usableModel, modelName, VocalEvent } from "./VoiceModel";
 import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -37,6 +38,9 @@ type Binding = {
 };
 type SelectedTake = Pick<VoiceTake, "id" | "durationMs" | "audioUrl">;
 type Props = LevelProps & {
+  projectModelId?:string|null;
+  voiceModelId?:string|null;
+  onModelChange?:(id:string|null)=>void;
   manualGain?:number;
   projectId: string;
   cueId: string;
@@ -100,7 +104,7 @@ function TakePlayback({ src }: { src: string }) {
 }
 
 function VoiceInspector({
-  loudness, changeLevel, manualGain,
+  loudness, changeLevel, manualGain, projectModelId, voiceModelId, onModelChange,
   scope,
   projectId,
   cueId,
@@ -155,14 +159,16 @@ function VoiceInspector({
     setQuote(null);
     onDeliveryChange({ ...overrides, [key]: value });
   }
-  const model = catalog.data?.models.find(m => m.id === config.modelId && m.enabled !== false && m.available !== false && m.capabilities.languages?.includes(language));
+  const models = seedModels(catalog.data);
+  const inherited = projectModelId || config.modelId;
+  const model = models.find(m => m.id === (voiceModelId || inherited) && usableModel(m, language));
   const voices = choices.data?.voices || [];
   const characters = choices.data?.characters || [];
   const boundCharacterId = b?.usesSpeakerMapping ? defaultCharacterId : b?.characterId || defaultCharacterId;
   const mapped = characters.find(c => c.id === boundCharacterId && c.voiceKind === "custom");
   const selection = chosenVoice || mapped?.voiceId || "";
   const selectedVoice = voices.find(v => v.id === selection);
-  const available = Boolean(model && selectedVoice);
+  const available = Boolean(model && selectedVoice && selectedVoice.modelId === model.id);
   const inputSignature = (voice: string) =>
     JSON.stringify([
       text,
@@ -373,6 +379,9 @@ function VoiceInspector({
     <section className="dub-voice">
       {confirmation.modal}
       <fieldset disabled={busy || active}>
+        {onModelChange && <VoiceModel models={models} language={language} inherit={inherited} value={voiceModelId}
+          change={id => {setQuote(null); onModelChange(id || null);}}/>}
+        {model && selectedVoice && !available && <small role="alert">{t("modelMismatch")}</small>}
         <VoiceFilters compact value={voiceFilters} change={setVoiceFilters} />
         <label>
           {t("character")}
@@ -386,7 +395,7 @@ function VoiceInspector({
           >
             <option value="" disabled>{t(!chosenVoice && boundCharacterId && !mapped ? "selectionUnavailable" : "chooseVoice")}</option>
             {selection && !selectedVoice && <option value={selection} disabled>{t("selectionUnavailable")}</option>}
-            {voices.filter(v => v.id === selection || matchesVoice(v, voiceFilters)).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {voices.filter(v => v.id === selection || (v.modelId === model?.id && matchesVoice(v, voiceFilters))).map(v => <option disabled={v.modelId !== model?.id} key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </label>
         <details className="dub-performance-settings">
@@ -415,6 +424,7 @@ function VoiceInspector({
               onChange={(e) => changeDelivery("direction", e.target.value)}
             />
           </label>
+          <VocalEvent direction={delivery.direction} max={catalog.data?.policy.maxStyleLength} change={text => changeDelivery("direction", text)}/>
         </details>
         {loadSpeechWindows && <label>{t("timing")}
           <select value={timing} onChange={e => { setTiming(e.target.value as typeof timing); setQuote(null); }}>
@@ -430,7 +440,7 @@ function VoiceInspector({
         </label>}
         {usableQuote ? (
           <button type="button" onClick={() => void run(() => submitTake(usableQuote))}>
-            {t("generate", { credits: usableQuote.totalCredits })}
+            {model?.displayName} · {t("generate", { credits: usableQuote.totalCredits })}
           </button>
         ) : (
           <button
@@ -443,7 +453,7 @@ function VoiceInspector({
             {t(creditsEnabled ? "quote" : "generateTake")}
           </button>
         )}
-        {!voices.length && <p>{t("unavailable")}</p>}
+        {!voices.some(v=>v.modelId===model?.id) && <p>{t("unavailable")}</p>}
       </fieldset>
       {uncertain && <p role="alert">{t(operation.data?.errorCode === "speech_dub_timeout" ? "takeTimeout" : "takeUnknown")}</p>}
       {missingRequestId && b && <div>
@@ -487,7 +497,7 @@ function VoiceInspector({
           <div key={item.id} className="dub-take" data-selected={selected}>
             <span className="dub-take-name">
               {item.takeNumber && <strong>{t("takeNumber",{number:item.takeNumber})} · </strong>}
-              {item.inputSnapshot.characterName} ·{" "}
+              {item.inputSnapshot.characterName} · {modelName(models,item.inputSnapshot.modelId)} ·{" "}
               {t("duration", { seconds: (item.durationMs / 1000).toFixed(1) })}
             </span>
             <LevelControl loudness={loudness} changeLevel={changeLevel} takeId={item.id}

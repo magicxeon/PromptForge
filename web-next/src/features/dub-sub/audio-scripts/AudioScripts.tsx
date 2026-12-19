@@ -1,3 +1,4 @@
+import { VoiceModel, seedModels, usableModel } from "../VoiceModel";
 import { useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
@@ -28,7 +29,9 @@ function Library({ scope }: { scope: string }) {
     getNextPageParam: last => last.nextCursor || undefined,
   });
   const catalog = useQuery({ queryKey: ["dubVoice", scope, "catalog"], queryFn: voiceApi.catalog });
-  const model = catalog.data?.models.find(m => m.id === config.modelId);
+  const models = seedModels(catalog.data);
+  const [modelId, setModelId] = useState(config.modelId);
+  const model = models.find(m => m.id === modelId);
   const languages = model?.capabilities.languages ?? [];
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -40,13 +43,13 @@ function Library({ scope }: { scope: string }) {
   const languageNames = new Intl.DisplayNames([i18n.language], { type: "language" });
 
   async function create() {
-    if (!name.trim() || !language || lock.current) return;
+    if (!name.trim() || !model || !usableModel(model, language) || !language || lock.current) return;
     const { epoch } = getIdentitySnapshot();
     lock.current = true;
     setCreating(true);
     setError(false);
     try {
-      const doc = await voiceApi.createDocument({ kind: "audio-script", title: name.trim(), language, modelId: config.modelId });
+      const doc = await voiceApi.createDocument({ kind: "audio-script", title: name.trim(), language, modelId });
       assertIdentityEpoch(epoch);
       client.setQueryData(["audio-scripts", scope, doc.id], doc);
       void client.invalidateQueries({ queryKey: ["audio-scripts", scope, "list"] });
@@ -80,12 +83,17 @@ function Library({ scope }: { scope: string }) {
         <h2>{t("newScript")}</h2>
         <label>{t("name")}<input autoFocus required maxLength={Number(catalog.data?.policy.maxTitleLength) || undefined}
           value={name} onChange={e => setName(e.target.value)} /></label>
+        <VoiceModel models={models} value={modelId} disabled={creating} change={id => {
+          setModelId(id);
+          const supported = models.find(m => m.id === id)?.capabilities.languages ?? [];
+          if (!supported.includes(language)) setLanguage(supported[0] || "");
+        }}/>
         <label>{t("language")}<select value={language} onChange={e => setLanguage(e.target.value)}>
           {languages.map(lang => <option key={lang} value={lang}>{languageNames.of(lang)}</option>)}
         </select></label>
         {error && <p role="alert">{t("createError")}</p>}
         <div className="as-actions"><button type="button" disabled={creating} onClick={() => setAdding(false)}>{t("cancel")}</button>
-          <button className="primary" disabled={creating || !name.trim()}>{creating && <ProcessingSpinner />}{t("create")}</button></div>
+          <button className="primary" disabled={creating || !name.trim() || !model || !usableModel(model, language)}>{creating && <ProcessingSpinner />}{t("create")}</button></div>
       </form>
     </Dialog>}
   </section>;

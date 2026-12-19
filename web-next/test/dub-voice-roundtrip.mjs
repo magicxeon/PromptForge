@@ -16,7 +16,7 @@ const project = {
 };
 const catalog = {
   catalogVersion: "fixture", defaultModelId: "a",
-  models: ["dola-seed-audio", "b"].map(id => ({ id, displayName: id, providerId: "fixture", capabilities: { languages: langs } })),
+  models: ["dola-seed-audio","dola-seed-audio-1-5", "b"].map(id => ({ id, displayName: id, providerId: id==="b"?"fixture":"byteplus-seed-speech", capabilities: { languages: langs } })),
   voices: ["a", "b"].map(id => ({ id: "voice-" + id, displayName: "Voice " + id, modelIds: [id], languages: langs })),
   policy: { maxRows: 4, maxTextLength: 900, maxStyleLength: 30, inlineTags: [],
     stylePresets:{emotion:["calm","sad"], intensity:["subtle"], pace:["slow"]} },
@@ -238,7 +238,7 @@ try {
     await page.reload();
     await page.locator(".dub-script select").selectOption("en");
     await page.getByRole("button", {name:"Calm · AI", exact:true}).click();
-    await page.locator(".dub-voice details summary").click();
+    await performance.locator("summary").click();
     assert.equal(await page.getByLabel("Performance notes").inputValue(), "Lower your voice.");
     const persisted = page.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith("/projects/roundtrip"));
     await page.getByLabel("Performance notes").fill("Pause first.");
@@ -250,9 +250,12 @@ try {
     await castBadges.first().waitFor({state:"attached"});
     assert.ok(await castBadges.evaluateAll(badges=>badges.every(b=>
       b.previousElementSibling.getBoundingClientRect().right <= b.getBoundingClientRect().left + 1)));
-    await page.locator(".dub-voice details summary").click();
+    await performance.locator("summary").click();
     assert.equal(await page.getByLabel("Performance notes").inputValue(), "Pause first.");
     await page.getByRole("button",{name:"Dub project"}).click();
+    const modelSelector = casting.getByLabel("Voice model");
+    await modelSelector.selectOption("dola-seed-audio-1-5");
+    await modelSelector.selectOption("dola-seed-audio");
     await casting.getByLabel("I have reviewed the dialogue for this language").check();
     assert.equal(await casting.getByRole("button",{name:/Dub .* remaining lines/}).isDisabled(),true);
     for (const select of await casting.getByLabel("Saved dubbing voice",{exact:true}).all()) await select.selectOption(seed.id);

@@ -6,13 +6,15 @@ import { dubBatchApi, type Batch, type BatchMode, type TimingLine } from "./dubB
 import { projectsApi, timeLabel, type Project, type Cue } from "./projectApi";
 import { TimingReview } from "./TimingReview";
 import { useDubConfirmation } from "./useDubConfirmation";
+import { modelName, type Models } from "./VoiceModel";
 
 function needsListen(item: Batch["items"][number]) {
   return item.status === "needs_listen" || (item.status === "failed" &&
     (item.errorCode?.startsWith("dub_take_rhythm_") || item.errorCode === "dub_take_exceeds_window"));
 }
 
-export function BatchControls({ project, language, save, onReload, onBusy, canPrepare, missingInputs, castVersion, onCanExit, closing }: {
+export function BatchControls({ project, language, save, onReload, onBusy, canPrepare, missingInputs, castVersion, onCanExit, closing, models }: {
+  models: Models;
   project: Project; language: string; save: () => Promise<Project>; onReload: () => Promise<void>;
   onBusy: (busy:boolean) => void; canPrepare: boolean;
   onCanExit: (canExit:boolean) => void; missingInputs: Cue[]; castVersion: number; closing: boolean;
@@ -154,7 +156,9 @@ export function BatchControls({ project, language, save, onReload, onBusy, canPr
       {project.cues.some(c=>c.takes[language]) && <button disabled={blocked || !reviewed || !!missingInputs.length} onClick={()=>start("all")}>{t("casting.replace")}</button>}
       {batch?.status==="partial" && project.cues.some(needsNewTake) && <button disabled={blocked || !reviewed || missingInputs.some(needsNewTake)} onClick={()=>start("failed")}>{t("casting.retryFailed")}</button>}
     </div>}
-    {prepared && <button className="primary" disabled={working || !reviewed || !canPrepare} onClick={()=>void run(()=>advance(batch))}>{batch.totalCredits===null ? t("casting.resume") : t("casting.confirmCredits",{credits:batch.totalCredits})}</button>}
+    {prepared && <button className="primary" disabled={working || !reviewed || !canPrepare} onClick={()=>void run(()=>advance(batch))}>
+      {Array.from(new Set(batch.items.flatMap(item=>item.modelId ? [modelName(models,item.modelId)] : []))).map(name=><span key={name}>{name} · </span>)}
+      {batch.totalCredits===null ? t("casting.resume") : t("casting.confirmCredits",{credits:batch.totalCredits})}</button>}
     {!timing && batch && batch.status!=="prepared" && <p role="status">{running && <ProcessingSpinner variant="wave" className="seed-generation-wave" />} {t("casting.progress",{done,total:batch.items.length})}
       {existingCandidates.size>0 && <> · {t("casting.listenCount",{count:existingCandidates.size})}</>}
       {failed>0 && <> · {t("casting.failedCount",{count:failed})}</>}

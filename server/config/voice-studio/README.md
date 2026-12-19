@@ -5,8 +5,10 @@
 `policy.v1.json` contains editor/storage-count bounds and the inline tag allowlist.
 
 The Generation-owned `SpeechCatalog.js` validates these files and projects safe values.
-Gemini uses its existing provider credentials. Seed Audio uses the server environment variable
-`BYTEPLUS_SEED_SPEECH_API_KEY`. Both use ProviderAvailabilityPolicyService and expose availability in the catalog.
+Gemini uses its existing provider credentials. Seed Audio 1.0 uses the server environment variable
+`BYTEPLUS_SEED_SPEECH_API_KEY`. Seed Audio 1.5 uses an authorized ModelArk key
+(`MODEL_ARK_API-KEY`, `MODEL_ARK_API`, `ARK_API_KEY` or `MODEL_ARK_API_KEY` in lookup order).
+All use ProviderAvailabilityPolicyService and expose availability in the catalog.
 Changing a JSON file affects subsequent catalog reads/new requests; existing accepted requests
 retain their model/catalog/compiler/pricing snapshots. No file watcher is installed.
 
@@ -17,7 +19,8 @@ Existing audio files are unaffected. Editor limits can be adjusted in policy wit
 
 Pricing is owned by `../credit-pricing-policy.json` under `speechGeneration`, not this catalog.
 Gemini reserves the maximum configured input/output token cost. Seed Audio reserves up to the provider's
-120-second output cap and captures the reported `original_duration` at the frozen USD/second rate.
+original duration limit (120 seconds for 1.0, 360 for 1.5) and captures reported original seconds
+at the frozen USD/second rate. ModelArk reports `usage.duration_ms` before speed adjustment.
 Both use existing text-service markup/FX. Credits releases the unused reservation.
 Unknown provider outcomes or missing usage require reconciliation; no automatic paid retry.
 

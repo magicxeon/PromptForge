@@ -1,3 +1,4 @@
+import { VoiceModel, seedModels, modelName, usableModel } from "../VoiceModel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,7 +46,8 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
   const [focusRow, setFocusRow] = useState("");
   const catalog = useQuery({ queryKey: ["dubVoice", scope, "catalog"], queryFn: voiceApi.catalog });
   const choices = useQuery({ queryKey: ["dub-speaker-choices", scope, draft.language], queryFn: () => loadDubbingChoices(draft.language) });
-  const model = catalog.data?.models.find(m => m.id === draft.modelId);
+  const models = seedModels(catalog.data);
+  const rowModel = (row: DialogueRow) => models.find(m => m.id === (row.modelId || draft.modelId));
   const voices = choices.data?.voices ?? [];
   const characters = choices.data?.characters.filter(c => c.voiceKind === "custom" && voices.some(v => v.id === c.voiceId)) || [];
   const savedChoices = voices.filter(v => !characters.some(c => c.voiceId === v.id && c.name === v.name));
@@ -62,7 +64,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     else {
       const baseRows = new Map(base.rows.map(row => [row.id, row]));
       const nextRows = new Map(next.rows.map(row => [row.id, row]));
-      publish({...next, loudness:local.loudness, rows:local.rows.map(row => {
+      publish({...next, modelId:local.modelId, loudness:local.loudness, rows:local.rows.map(row => {
         const updated = nextRows.get(row.id);
         if (!updated) return row;
         if (row === baseRows.get(row.id)) return updated;
@@ -97,7 +99,12 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
   }, [apply]);
   const actions = useAudioScriptActions({ document: draft, persist, apply, creditsEnabled });
   const busy = saving || actions.busy || actions.pendingCredits !== null;
-  const canGenerate = Boolean(model && model.available !== false && model.enabled !== false && creditsEnabled !== undefined);
+  const canGenerate = creditsEnabled !== undefined;
+  const compatible = (row: DialogueRow) => {
+    const model = rowModel(row);
+    const speaker = characters.find(c => c.id === row.characterPresetId);
+    return !!model && usableModel(model, draft.language) && voices.some(v => v.id === speaker?.voiceId && v.modelId === model.id);
+  };
   const blocker = useBlocker(dirty || actions.busy);
   useEffect(() => {
     if (!dirty) return;
@@ -116,7 +123,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     publish({ ...doc, rows: doc.rows.map(row => {
       if (row.id !== id) return row;
       const next = { ...row, ...changes };
-      if (("text" in changes || "characterPresetId" in changes || "delivery" in changes || "audioConfig" in changes || "targetDurationMs" in changes) && next.selectedTakeId) {
+      if (("modelId" in changes || "text" in changes || "characterPresetId" in changes || "delivery" in changes || "audioConfig" in changes || "targetDurationMs" in changes) && next.selectedTakeId) {
         next.selectedTakeCurrent = false;
       }
       return next;
@@ -140,7 +147,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
   const enabled = draft.rows.filter(r => r.enabled);
   const missing = enabled.filter(r => !r.selectedTakeId || !r.selectedTakeCurrent);
   const complete = Boolean(enabled.length && !missing.length && !busy);
-  const eligible = missing.every(row => row.text.trim() && characters.some(c => c.id === row.characterPresetId));
+  const eligible = missing.every(row => row.text.trim() && compatible(row));
   const removeIndex = draft.rows.findIndex(row => row.id === removeId);
   const policy = catalog.data?.policy;
   const languages = new Intl.DisplayNames([i18n.language], { type: "language" });
@@ -151,6 +158,9 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
       <div className="as-actions"><span role="status">{t(saving ? "saving" : dirty ? "unsaved" : "saved")}</span>
         <button disabled={!dirty || saving} onClick={() => void persist().catch(() => {})}><Save size={16} aria-hidden />{t("save")}</button></div>
     </header>
+    <VoiceModel models={models} value={draft.modelId} language={draft.language} disabled={busy}
+      change={modelId => publish({...draft, modelId, rows:draft.rows.map(row =>
+        row.modelId ? row : {...row, selectedTakeCurrent:false})})}/>
     <LevelControl loudness={draft.loudness} changeLevel={loudness=>publish({...draft,loudness})}/>
     {saveError && <p role="alert" className="as-error">{t(saveError)} {saveError === "conflict" && <button onClick={async () => {
       const { epoch } = getIdentitySnapshot();
@@ -176,12 +186,13 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     {choices.isSuccess && !voices.length && <p className="as-voice-note">{t("noVoices")}</p>}
     {policy && <div className="as-lines">{draft.rows.map((row, index) => <ScriptLine key={row.id} row={row} index={index}
       loudness={draft.loudness} changeLevel={loudness=>publish({...draft,loudness})}
-      count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={actions.wholeBusy || actions.runningKeys.has(row.id)} canGenerate={canGenerate}
-      choicesReady={choices.isSuccess} characters={characters} voices={voices} savedChoices={savedChoices} policy={policy} controls={model?.capabilities.audioControls as AudioControls | undefined}
+      count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={actions.wholeBusy || actions.runningKeys.has(row.id)} canGenerate={canGenerate && compatible(row)}
+      models={models} defaultId={draft.modelId} language={draft.language}
+      choicesReady={choices.isSuccess} characters={characters} voices={voices} savedChoices={savedChoices} policy={policy} controls={rowModel(row)?.capabilities.audioControls as AudioControls | undefined}
       actions={actions} update={changes => updateRow(row.id, changes)} move={delta => move(index, delta)}
       remove={() => setRemoveId(row.id)} newSpeaker={voiceId => setSpeakerRow({ rowId: row.id, voiceId })} />)}</div>}
     <button className="as-add-line" disabled={actions.wholeBusy || !policy || draft.rows.length >= policy.maxRows} onClick={addRow}><Plus size={17} aria-hidden />{t("addLine")}</button>
-    {speakerRow && <ScriptSpeaker playback={actions} voices={voices} characters={characters} language={draft.language}
+    {speakerRow && <ScriptSpeaker playback={actions} voices={voices.filter(v => v.modelId === (draft.rows.find(r => r.id === speakerRow.rowId)?.modelId || draft.modelId))} characters={characters} language={draft.language}
       initialVoice={voices.find(v => v.id === speakerRow.voiceId)}
       color={config.speakerColors[characters.length % config.speakerColors.length]}
       onClose={() => setSpeakerRow(undefined)} onRefresh={() => choices.refetch()}
@@ -191,7 +202,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
         <button onClick={() => { const rows = latest.current.rows.filter(r => r.id !== removeId); publish({ ...latest.current, rows }); setRemoveId(""); setFocusRow(rows[Math.min(removeIndex, rows.length - 1)]?.id || ""); }}>{t("remove")}</button></div>
     </div></Dialog>}
     {actions.pendingCredits !== null && <Dialog label={t("confirmGen")} onClose={actions.cancelConfirmation}><div className="as-dialog">
-      <h2>{t("confirmGen")}</h2><p>{t("cost", { credits: actions.pendingCredits })}</p><div className="as-actions">
+      <h2>{t("confirmGen")}</h2><p>{Array.from(new Set(actions.pendingModels.map(id => modelName(models, id)))).join(", ")} · {t("cost", { credits: actions.pendingCredits })}</p><div className="as-actions">
         <button onClick={actions.cancelConfirmation}>{t("cancel")}</button><button className="primary" onClick={() => void actions.confirmGeneration()}>{t("confirmGen")}</button>
       </div></div></Dialog>}
     {blocker.state === "blocked" && <Dialog label={t("unsaved")} onClose={blocker.reset}><div className="as-dialog">

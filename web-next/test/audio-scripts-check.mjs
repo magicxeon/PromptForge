@@ -21,7 +21,7 @@ const speakers = ["Narrator","Young Master","Xiaomei"].map((name,i)=>({id:"speak
 const row = (id, text, pauseAfterMs, speaker) => ({ id, text, pauseAfterMs, enabled: true, characterPresetId: speaker.id,
   selectedTakeId: null, selectedTakeCurrent: false, delivery: {} });
 const server = await createServer({ root: "web-next", configFile: "web-next/vite.config.ts",
-  server: { host: "127.0.0.1", port: 0, hmr: false } });
+  server: { host: "127.0.0.1", port: 0, strictPort:false, hmr: false } });
 let browser;
 try {
   await server.listen();
@@ -59,11 +59,14 @@ try {
         legal:{termsVersion:null,privacyVersion:null}});
       if (path === "/api/me") return json({userId:"test",username:"test",displayName:"Test",role:"admin",authMode:"development_bypass",accountStatus:"active"});
       if (path.endsWith("/catalog")) return json({catalogVersion:"1", defaultModelId:modelId, voices:[], models:[
-        {id:modelId,providerId:"seed",displayName:"Seed",capabilities:{languages:["th","en"],audioControls:{speech_rate:{min:-50,max:100,step:1,default:0}}}}],
+        {id:modelId+"-1-5",providerId:"byteplus-seed-speech",displayName:"Seed 1.5",capabilities:{languages:["th","en"]}},
+        {id:"offline",providerId:"byteplus-seed-speech",displayName:"Offline",available:false,capabilities:{languages:["th"]}},
+        {id:"english",providerId:"byteplus-seed-speech",displayName:"English only",capabilities:{languages:["en"]}},
+        {id:modelId,providerId:"seed",displayName:"Dola Seed Audio 1.0 Multilingual",capabilities:{languages:["th","en"],audioControls:{speech_rate:{min:-50,max:100,step:1,default:0}}}}],
         policy:{maxTextLength:1000,maxStyleLength:300,maxRows:50,maxPauseAfterMs:30000,inlineTags:[],stylePresets:{emotion:["happy"]}}});
       if (path.endsWith("/characters")) return json({items:speakers});
       if (path.endsWith("/custom-voices")) return json({items:[...speakers.map(s=>({...voice,id:s.voiceId,name:s.name})),
-        {...voice,name:"ตัวประกอบ - ตลกวัยรุ่น"}, {...voice,id:"other",language:"en"}]});
+        {...voice,id:"newer",providerId:"byteplus-seed-speech",modelId:modelId+"-1-5"}, {...voice,name:"ตัวประกอบ - ตลกวัยรุ่น"}, {...voice,id:"other",language:"en"}]});
       if (path.endsWith("/documents")) {
         if (method === "GET") { assert.equal(url.searchParams.get("kind"), "audio-script"); return json({items:doc ? [doc] : []}); }
         assert.equal(body.kind, "audio-script");
@@ -117,10 +120,21 @@ try {
     const line = n => page.getByRole("article",{name:"Line "+n,exact:true});
     const firstLine = line(1);
     const performance = firstLine.getByRole("group", {name:"Voice direction"});
-    const toggle = performance.locator("summary");
+    const toggle = performance.locator(".as-details > summary");
     const pause = performance.getByLabel("Silence after line (seconds)");
     await toggle.waitFor();
-    const casting = firstLine.locator(".as-casting select");
+    const casting = firstLine.getByRole("combobox",{name:"Speaker",exact:true});
+    const lineModel = firstLine.getByLabel("Model for this line");
+    await firstLine.locator(".as-casting strong").filter({hasText:"Seed Audio 1.0"}).waitFor();
+    assert.equal(await lineModel.count(), 0);
+    await casting.selectOption("");
+    assert.deepEqual(await lineModel.locator("option").evaluateAll(items=>items.map(item=>item.value)), ["",modelId+"-1-5",modelId]);
+    await lineModel.selectOption(modelId+"-1-5");
+    assert.ok(await button("Generate take",firstLine).isDisabled());
+    assert.equal(await line(2).locator(".as-casting strong").innerText(), "Seed Audio 1.0");
+    await lineModel.selectOption("");
+    await casting.selectOption("speaker0");
+    assert.ok(await button("Generate take",firstLine).isEnabled());
     assert.equal(await casting.locator('option[value="voice:other"]').count(), 0);
     await casting.selectOption({label:"ตัวประกอบ - ตลกวัยรุ่น"});
     const addDialog = page.getByRole("dialog");
@@ -151,6 +165,10 @@ try {
     await toggle.focus();
     await toggle.press("Enter");
     assert.ok(await pause.isVisible());
+    await performance.getByText("Add a vocal cue").click();
+    await button("Add direction",performance).click();
+    assert.match(await performance.locator(".as-direction textarea").inputValue(),/Laugh/);
+    await toggle.focus();
     assert.ok(Math.abs(await generateTop() - before) < 1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1));
     if (process.env.AUDIO_SCRIPT_SCREENSHOTS) {

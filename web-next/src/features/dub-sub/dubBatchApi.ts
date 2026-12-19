@@ -10,6 +10,7 @@ const batch = z.object({
   items: z.array(
     z.object({
       cueId: z.string(),
+      modelId: z.string().optional(),
       takeId: z.string().optional(),
       internalPausesAccepted: z.boolean().optional(),
       status: z.enum(["pending", "working", "done", "failed", "review", "needs_listen"]),

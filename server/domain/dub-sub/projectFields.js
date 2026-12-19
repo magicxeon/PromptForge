@@ -6,6 +6,13 @@ import { defaultSubtitleFont, subtitleFontIds } from "./subtitleFonts.js";
 import voicePolicy from "../../config/voice-studio/policy.v1.json" with { type: "json" };
 
 export const languages = ["th", "zh", "zh-CN", "zh-TW", "en"];
+export const defaultDubModel = "dola-seed-audio";
+export function assertDubModel(catalog, modelId, targets) {
+  const model = catalog.models.find(m => m.id === modelId && m.adapterKey === "seed-speech");
+  if (!model?.enabled || model.available === false || !model.capabilities.customVoiceSynthesis ||
+      !targets.every(lang => model.capabilities.languages.includes(lang)))
+    throw dubError("voice_model_unavailable", 422);
+}
 export const fail = () => {
   throw dubError("dub_invalid_input");
 };
@@ -197,6 +204,7 @@ export async function normalizeCues(rows, project, resolveTake) {
       throw dubError("dub_invalid_timing");
     const cue = {
       id: raw.id,
+      ...(raw.voiceModelId != null && { voiceModelId: label(raw.voiceModelId, 160, true) }),
       startMs: raw.startMs,
       endMs: raw.endMs,
       text: label(raw.text ?? "", 4000),
@@ -274,6 +282,7 @@ export async function normalizeCues(rows, project, resolveTake) {
           throw dubError("dub_take_exceeds_window", 422);
         cue.takes[lang] = {
           id: take.id,
+          ...(take.inputSnapshot?.modelId && { modelId: take.inputSnapshot.modelId }),
           audioUrl: take.audioUrl,
           durationMs: take.durationMs,
           ...(accepted && {internalPausesAccepted:true}),

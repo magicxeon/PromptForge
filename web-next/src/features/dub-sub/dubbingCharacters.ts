@@ -7,7 +7,7 @@ import type { Project } from "./projectApi";
 
 export function dubbingReadiness(project: Project, language: string,
   choices: Awaited<ReturnType<typeof loadDubbingChoices>>, draftVoices = new Map<string, string | undefined>()) {
-  const available = new Set(choices.voices.map(voice => voice.id));
+  const available = new Map(choices.voices.map(voice => [voice.id, voice.modelId]));
   const characterVoices = new Map(choices.characters.filter(c => c.voiceKind === "custom").map(c => [c.id, c.voiceId]));
   const mappedVoice = (speaker: string) => draftVoices.get(speaker) ??
     characterVoices.get(project.characterMappings[language]?.[speaker]);
@@ -17,8 +17,9 @@ export function dubbingReadiness(project: Project, language: string,
       ? characterVoices.get(binding.characterId) : mappedVoice(cue.speaker || "");
     const script = binding?.dubText ?? cue.translations[language] ?? (project.sourceLanguage === language ? cue.text : "");
     const needsScript = !script.trim();
-    const needsVoice = !voice || !available.has(voice);
-    return needsScript || needsVoice ? [{cue, needsScript, needsVoice}] : [];
+    const mismatch = !!voice && available.has(voice) && available.get(voice) !== (cue.voiceModelId || project.voiceModelId || config.modelId);
+    const needsVoice = !voice || !available.has(voice) || mismatch;
+    return needsScript || needsVoice ? [{cue, needsScript, needsVoice, mismatch}] : [];
   });
   return {issues, mappedVoice};
 }
@@ -42,10 +43,10 @@ export async function loadDubbingChoices(language: string) {
   let cursor: string | undefined;
   do {
     assertIdentityEpoch(epoch);
-    const params = new URLSearchParams({ saved: "true", modelId: config.modelId, limit: "50" });
+    const params = new URLSearchParams({ saved: "true", limit: "50" });
     if (cursor) params.set("cursor", cursor);
     const page = await voiceApi.customVoices(params);
-    voices.push(...page.items.filter(v => v.modelId === config.modelId && v.language === language && v.savedAt && v.lifecycleState === "ready"));
+    voices.push(...page.items.filter(v => (v.modelId === config.modelId || v.providerId === "byteplus-seed-speech") && v.language === language && v.savedAt && v.lifecycleState === "ready"));
     cursor = page.nextCursor || undefined;
   } while (cursor);
   assertIdentityEpoch(epoch);
