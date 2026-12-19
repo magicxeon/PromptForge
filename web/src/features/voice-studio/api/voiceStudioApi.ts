@@ -55,6 +55,7 @@ export const voiceApi = {
         expectedRevision: doc.revision,
         title: doc.title,
         modelId: doc.modelId,
+        loudness: doc.loudness,
         language: doc.language,
         rows: doc.rows,
       },

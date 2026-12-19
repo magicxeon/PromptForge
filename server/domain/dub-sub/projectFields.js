@@ -1,3 +1,4 @@
+import { loudnessSettings } from "../voice-studio/speechLoudness.js";
 import { dubError } from "../../repositories/dub-sub/DubProjectRepository.js";
 import { takePlacement } from "./takePlacement.js";
 import subtitleDefaults from "../../config/dub-subtitle-defaults.json" with { type: "json" };
@@ -51,6 +52,7 @@ export async function speakerSettings(
   resolveCharacter,
 ) {
   const result = {};
+  if (input.loudness !== undefined) result.loudness = loudnessSettings(input.loudness, fail);
   const profiles = Object.entries(mapObject(input.speakerProfiles ?? project.speakerProfiles ?? {}));
   if (profiles.length > 200) fail();
   result.speakerProfiles = Object.create(null);

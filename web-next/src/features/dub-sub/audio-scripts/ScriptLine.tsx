@@ -4,13 +4,14 @@ import { useTranslation } from "react-i18next";
 import type { CustomVoice, DialogueRow, VoiceCatalog, VoiceCharacter } from "../../../../../web/src/features/voice-studio/schemas/voiceStudioSchemas";
 import { ProcessingSpinner } from "../../../lib/canonical";
 import type { useAudioScriptActions } from "./useAudioScriptActions";
+import { LevelControl, type LevelProps } from "../Loudness";
 import { VoiceSample } from "./ScriptSpeaker";
 
 type AudioKey = "speech_rate" | "pitch_rate" | "loudness_rate";
 type Bounds = { min: number; max: number; step: number; default: number };
 export type AudioControls = Partial<Record<AudioKey, Bounds>>;
 
-type Props = {
+type Props = LevelProps & {
   row: DialogueRow;
   index: number;
   count: number;
@@ -29,7 +30,7 @@ type Props = {
   newSpeaker: () => void;
 };
 
-export function ScriptLine({ row, index, count, current, busy, choicesReady, canGenerate, characters, voices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
+export function ScriptLine({ loudness, changeLevel, row, index, count, current, busy, choicesReady, canGenerate, characters, voices, controls, policy, actions, update, move, remove, newSpeaker }: Props) {
   const { t, i18n } = useTranslation("audioScripts");
   const character = characters.find(c => c.id === row.characterPresetId);
   const voice = voices.find(v => v.id === character?.voiceId);
@@ -74,6 +75,8 @@ export function ScriptLine({ row, index, count, current, busy, choicesReady, can
         <button type="button" disabled={busy} title={t("remove")} aria-label={t("remove")} onClick={remove}><Trash2 size={16} /></button>
       </div>
     </header>
+    {loudness?.enabled && selected && !loudness.skipped.includes(selected.id) && actions.reviewLevels?.has(selected.id) &&
+      <small role="status">{t("dubVoice:reviewLevel")}</small>}
     <fieldset disabled={busy} className="as-line-fields">
       <div className="as-casting">
         <label>{t("speaker")}<select value={row.characterPresetId}
@@ -132,6 +135,7 @@ export function ScriptLine({ row, index, count, current, busy, choicesReady, can
         <button type="button" disabled={busy} onClick={() => void actions.play(row.id, take.id)}>{t("play")}</button>
         {take.id === row.selectedTakeId && current ? <span className="as-status as-ready"><Check size={14} aria-hidden />{t("ready")}</span>
           : <button type="button" disabled={busy} onClick={() => void actions.select(row.id, take.id)}>{t("use")}</button>}
+        <LevelControl loudness={loudness} changeLevel={changeLevel} takeId={take.id} review={actions.reviewLevels?.has(take.id)}/>
         <small>{take.inputSnapshot.text}</small>
       </li>)}</ul>
     </details>}

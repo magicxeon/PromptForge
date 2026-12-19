@@ -13,6 +13,7 @@ import { loadDubbingChoices } from "../dubbingCharacters";
 import config from "../editor-config.json";
 import { scriptsPath } from "./AudioScripts";
 import { ScriptLine, type AudioControls } from "./ScriptLine";
+import { LevelControl } from "../Loudness";
 import { ScriptSpeaker } from "./ScriptSpeaker";
 import { useAudioScriptActions } from "./useAudioScriptActions";
 
@@ -60,7 +61,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     else {
       const baseRows = new Map(base.rows.map(row => [row.id, row]));
       const nextRows = new Map(next.rows.map(row => [row.id, row]));
-      publish({...next, rows:local.rows.map(row => {
+      publish({...next, loudness:local.loudness, rows:local.rows.map(row => {
         const updated = nextRows.get(row.id);
         if (!updated) return row;
         if (row === baseRows.get(row.id)) return updated;
@@ -149,6 +150,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
       <div className="as-actions"><span role="status">{t(saving ? "saving" : dirty ? "unsaved" : "saved")}</span>
         <button disabled={!dirty || saving} onClick={() => void persist().catch(() => {})}><Save size={16} aria-hidden />{t("save")}</button></div>
     </header>
+    <LevelControl loudness={draft.loudness} changeLevel={loudness=>publish({...draft,loudness})}/>
     {saveError && <p role="alert" className="as-error">{t(saveError)} {saveError === "conflict" && <button onClick={async () => {
       const { epoch } = getIdentitySnapshot();
       try { const fresh = await voiceApi.document(initial.id); assertIdentityEpoch(epoch); apply(fresh,latest.current); } catch { setSaveError("saveError"); }
@@ -172,6 +174,7 @@ function Editor({ initial, scope }: { initial: VoiceDocument; scope: string }) {
     {choices.isError && <p role="alert">{t("voiceError")} <button onClick={() => void choices.refetch()}>{t("retry")}</button></p>}
     {choices.isSuccess && !voices.length && <p className="as-voice-note">{t("noVoices")}</p>}
     {policy && <div className="as-lines">{draft.rows.map((row, index) => <ScriptLine key={row.id} row={row} index={index}
+      loudness={draft.loudness} changeLevel={loudness=>publish({...draft,loudness})}
       count={draft.rows.length} current={Boolean(row.selectedTakeId && row.selectedTakeCurrent)} busy={actions.wholeBusy || actions.runningKeys.has(row.id)} canGenerate={canGenerate}
       choicesReady={choices.isSuccess} characters={characters} voices={voices} policy={policy} controls={model?.capabilities.audioControls as AudioControls | undefined}
       actions={actions} update={changes => updateRow(row.id, changes)} move={delta => move(index, delta)}

@@ -12,6 +12,7 @@ import { DubProjectService } from '../server/domain/dub-sub/DubProjectService.js
 import { registerDubSubRoutes } from '../server/app/routes/dubSubRoutes.js';
 import { DubLanguageService } from '../server/domain/dub-sub/DubLanguageService.js';
 import { boundedCopy, prepareMedia } from '../server/domain/dub-sub/DubMediaService.js';
+import { measureSpeech, levelSpeech, shouldLevel } from '../server/domain/voice-studio/speechLoudness.js';
 import { renderExport, renderPreview } from '../server/domain/dub-sub/DubExportService.js';
 import { tracksFor } from '../server/domain/dub-sub/projectFields.js';
 import { VoiceStudioApplicationService } from '../server/domain/voice-studio/VoiceStudioApplicationService.js';
@@ -86,6 +87,56 @@ test('scene-only WAV exports the cached stem intact without cues or takes', asyn
   await renderExport({project:{media:{hasAudio:true},cues:[]},format:'wav',sceneOnly:true,
     source:path.join(dir,'media'),dir,output,openTake:()=>assert.fail('unexpected take lookup')});
   assert.deepEqual(await fs.readFile(output),await fs.readFile(stem));
+});
+
+test('speech leveling preserves silence and duration, respects bypass, caps overlapping WAV peaks', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'dub-level-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const tone = path.join(dir,'tone.wav'), output = path.join(dir,'export.wav');
+  await promisify(execFile)('ffmpeg',['-v','error','-f','lavfi','-i',
+    'sine=frequency=440:sample_rate=24000:duration=0.6','-af','adelay=200,apad=pad_dur=0.2',tone]);
+  const original=await fs.readFile(tone);
+  const {start,end}=measureSpeech(original);
+  assert.ok(start && end);
+  for (const factor of [0.6,1,3,0.001,0]) {
+    const input=Buffer.from(original);
+    for(let i=start;i<end;i+=2) input.writeInt16LE(Math.round(input.readInt16LE(i)*factor),i);
+    const saved=Buffer.from(input);
+    const leveled=levelSpeech(input);
+    assert.deepEqual(input,saved);
+    assert.equal(leveled.length,input.length);
+    assert.equal(levelSpeech(input,1,true),input);
+    if(factor<0.01) {
+      assert.equal(measureSpeech(input).review,true);
+      assert.equal(leveled,input);
+    } else {
+      assert.ok(Math.abs(measureSpeech(leveled).lufs+20)<2);
+      assert.ok(leveled.subarray(start,start+9600).every(x=>!x));
+      assert.ok(Math.abs(measureSpeech(levelSpeech(input,0.5)).lufs+26)<0.1);
+    }
+  }
+  assert.equal(shouldLevel(undefined,'tone'),false);
+  assert.equal(shouldLevel({enabled:true,skipped:['tone']},'tone'),false);
+  const cues=Array.from({length:5},()=>({startMs:0,endMs:1000,gain:4,takes:{th:{id:'tone'}}}));
+  await renderExport({project:{durationMs:1000,cues,media:{hasAudio:false},loudness:{enabled:true,skipped:[]}},language:'th',
+    format:'wav',sourceGain:0,dubGain:1,dir,output,
+    openTake:async()=>({handle:await fs.open(tone),durationMs:1000,reauthorize:async()=>{}})});
+  const {stdout}=await promisify(execFile)('ffmpeg',['-v','error','-i',output,'-af','pan=mono|c0=c0','-f','f32le','-'],{encoding:'buffer'});
+  assert.equal(stdout.length,48000*4);
+  let max=0;
+  for(let i=0;i<stdout.length;i+=4) max=Math.max(max,Math.abs(stdout.readFloatLE(i)));
+  assert.ok(max>0.85 && max<0.96,String(max));
+  const source=path.join(dir,'source.mp4');
+  await promisify(execFile)('ffmpeg',['-v','error','-f','lavfi','-i','color=s=160x120:d=1','-f','lavfi','-i','anullsrc=d=1','-c:v','libx264','-c:a','aac',source]);
+  const video=path.join(dir,'dub.mp4');
+  const videoDir=path.join(dir,'render');
+  await fs.mkdir(videoDir);
+  await renderExport({project:{durationMs:1000,cues:[{...cues[0],gain:1}],media:{hasAudio:true},loudness:{enabled:true,skipped:[]}},language:'th',
+    format:'mp4',captionLanguages:[],includeDubbing:true,sourceGain:1,dubGain:1,source,dir:videoDir,output:video,
+    openTake:async()=>({handle:await fs.open(tone),durationMs:1000,reauthorize:async()=>{}})});
+  const decoded=path.join(dir,'decoded.wav');
+  await promisify(execFile)('ffmpeg',['-v','error','-i',video,'-af','pan=mono|c0=c0','-ar','24000',decoded]);
+  assert.ok(Math.abs(measureSpeech(await fs.readFile(decoded)).lufs-measureSpeech(levelSpeech(original)).lufs)<1);
 });
 
 test('WAV export keeps both audible takes where two mixer groups overlap', async t => {
@@ -231,9 +282,12 @@ test('private local video, peaks, revision, subtitle export and byte ranges', as
   const peaks = JSON.parse(await fs.readFile((await service.file(actor,project.id,'peaks')).path));
   assert.ok(peaks.peaks.some(v => v > 0));
   await assert.rejects(service.update(actor,project.id,{revision:1,name:'stale'}),{code:'dub_revision_conflict'});
-  const edited = await service.update(actor,project.id,{revision:uploaded.revision,cues:[
+  assert.deepEqual(uploaded.loudness,{enabled:true,skipped:[]});
+  await assert.rejects(service.update(actor,project.id,{revision:uploaded.revision,loudness:{enabled:1,skipped:[]}}),{code:'dub_invalid_input'});
+  const edited = await service.update(actor,project.id,{revision:uploaded.revision,loudness:{enabled:false,skipped:['a']},cues:[
     {id:'cue',startMs:50,endMs:900,text:'你好',translations:{th:'สวัสดี'}}]});
   const input = {revision:edited.revision,language:'th',format:'srt'};
+  assert.deepEqual(edited.loudness,{enabled:false,skipped:['a']});
   const record = await service.perform(actor,project.id,'exports',input);
   assert.equal((await service.perform(actor,project.id,'exports',input)).id,record.id);
   const output = await service.file(actor,project.id,'export',record.id);

@@ -1,0 +1,8 @@
+{
+  "targetLufs": -20,
+  "maxBoostDb": 9,
+  "maxReductionDb": 12,
+  "peakDb": -2,
+  "minLufs": -48,
+  "minActiveMs": 300
+}

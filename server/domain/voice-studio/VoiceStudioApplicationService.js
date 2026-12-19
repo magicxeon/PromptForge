@@ -1,3 +1,4 @@
+import { loudnessSettings } from './speechLoudness.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { VoiceStudioRepository, voiceError } from '../../repositories/voice-studio/VoiceStudioRepository.js';
 import { CustomVoiceService } from './CustomVoiceService.js';
@@ -95,7 +96,7 @@ export class VoiceStudioApplicationService {
     const modelId = model?.id || body.modelId || catalog.defaultModelId;
     if (!catalog.models.some(m => m.id === modelId)) throw voiceError('voice_model_unavailable');
     const document = await this.repo.insert('documents', owner(actor), { title: string(body.title || 'Untitled', catalog.policy.maxTitleLength || 120), modelId, language, archivedAt: null,
-      ...(model && {kind:audioScript}),
+      ...(model && {kind:audioScript, loudness:{enabled:true, skipped:[]}}),
       rows: [{ id: randomUUID(), enabled: true, characterPresetId: '', text: '', delivery: {}, selectedTakeId: null,
         ...(model && {pauseAfterMs:0, audioConfig:speechAudioConfig({}, model)}) }] });
     return publicScript(document, new Map());
@@ -165,6 +166,8 @@ export class VoiceStudioApplicationService {
       record.title = string(body.title ?? record.title, policy.maxTitleLength || 120);
       record.modelId = string(body.modelId ?? record.modelId, 160);
       record.language = string(body.language ?? record.language, 30);
+      if (model && body.loudness !== undefined)
+        record.loudness = loudnessSettings(body.loudness, () => voiceError('voice_invalid_rows'));
       const storedRows = new Map(record.rows.map(row => [row.id,row]));
       record.rows = rows.map(r => ({ id: r.id, enabled: r.enabled, characterPresetId: r.characterPresetId || '', text: r.text, delivery: structuredClone(r.delivery),
         ...(model && {pauseAfterMs:r.pauseAfterMs ?? 0, audioConfig:audioConfigs.get(r.id)}),

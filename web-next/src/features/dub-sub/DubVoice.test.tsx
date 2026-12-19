@@ -10,6 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DubVoice } from "./DubVoice";
+import { LevelControl } from "./Loudness";
 import { useState } from "react";
 import type { CueDelivery } from "./projectApi";
 
@@ -48,6 +49,22 @@ vi.mock("../../components/media/MediaImage", () => ({
 }));
 afterEach(cleanup);
 beforeEach(() => { vi.clearAllMocks(); policy.creditsEnabled = true; });
+
+it("keeps skipped takes when switching off and warns only for unskipped takes",()=>{
+  const changeLevel=vi.fn();
+  const loudness={enabled:true,skipped:["old"]};
+  const view=render(<LevelControl changeLevel={changeLevel}/>);
+  expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  view.rerender(<LevelControl changeLevel={changeLevel} loudness={loudness}/>);
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(changeLevel).toHaveBeenCalledWith({enabled:false,skipped:["old"]});
+  view.rerender(<LevelControl changeLevel={changeLevel} loudness={loudness} takeId="next" review/>);
+  expect(screen.getByRole("status").textContent).toBe("reviewLevel");
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(changeLevel).toHaveBeenCalledWith({enabled:true,skipped:["old","next"]});
+  view.rerender(<LevelControl changeLevel={changeLevel} loudness={loudness} takeId="old" review/>);
+  expect(screen.queryByRole("status")).toBeNull();
+});
 
 it("resolves a returned saved voice beyond the first page and rejects an unavailable choice", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

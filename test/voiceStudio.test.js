@@ -88,6 +88,7 @@ test('audio script edits retain takes, require explicit reacceptance and recover
   const hero = await createPreset('Hero');
   const guest = await createPreset('Guest');
   let doc = await service.createDocument(actor,{kind:'audio-script',title:'Encounter',language:'th'});
+  assert.deepEqual(doc.loudness,{enabled:true,skipped:[]});
   const row = doc.rows[0];
   const save = async rows => { doc = await service.updateDocument(actor, doc.id, {expectedRevision:doc.revision, rows}); };
   await save([narrator,hero,guest].map((speaker,i) => ({...row,id:speaker.id,characterPresetId:speaker.id,
@@ -98,6 +99,8 @@ test('audio script edits retain takes, require explicit reacceptance and recover
   const select = async () => { doc = await service.select(actor,doc.id,guest.id,{expectedRevision:doc.revision,takeId:take.id}); };
   doc = await service.select(actor,doc.id,guest.id,{expectedRevision:doc.revision,takeId:take.id,matchingInputOnly:true});
   const guestRow = () => doc.rows.find(r => r.id === guest.id);
+  doc = await service.updateDocument(actor,doc.id,{expectedRevision:doc.revision,loudness:{enabled:false,skipped:[take.id]}});
+  assert.deepEqual(doc.loudness,{enabled:false,skipped:[take.id]});
   assert.equal(guestRow().selectedTakeCurrent,true);
   assert.equal(guestRow().acceptedInputKey, undefined);
   await save([guestRow(),...doc.rows.slice(0,2)].map(r=>({...r,pauseAfterMs:1000})));

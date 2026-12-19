@@ -24,7 +24,8 @@ import {
 } from "./projectApi";
 import config from "./editorConfig";
 import { useTakePlayback } from "./useTakePlayback";
-import { SpeakerMixer } from "./SpeakerMixer";
+import { SpeakerMixer, speakerGain } from "./SpeakerMixer";
+import { LevelControl } from "./Loudness";
 import { SubtitleCaption, SubtitleInspector } from "./SubtitleInspector";
 import { subtitleLanguage } from "../../../../server/domain/dub-sub/subtitleFonts.js";
 import { DialogueList } from "./DialogueList";
@@ -303,7 +304,7 @@ function Work({ initial }: { initial: Project }) {
       if (el) releaseMedia(el);
     };
   }, [p.mediaUrl]);
-  useTakePlayback(p.cues, lang, time, playing, dubVol, p.mixer, audition, mutedSpeakers[lang]);
+  useTakePlayback(p.cues, lang, time, playing, dubVol, p.mixer, audition, mutedSpeakers[lang], p.loudness, identityScope);
   const onTime = () => {
     const ms = Math.round((video.current?.currentTime || 0) * 1000);
     if (audition) {
@@ -792,6 +793,7 @@ function Work({ initial }: { initial: Project }) {
                   onChange={(e) => setDubVol(+e.target.value)}
                 />
               </label>
+              <LevelControl loudness={p.loudness} changeLevel={loudness=>edit({loudness})}/>
               <SpeakerMixer
                 p={p}
                 language={lang}
@@ -941,6 +943,9 @@ function Work({ initial }: { initial: Project }) {
                     setTimingProposal(undefined);
                   }}>{t("timed.use")}</button><button onClick={()=>setTimingProposal(undefined)}>{t("cancel")}</button></>}
                 <Voice
+                  loudness={p.loudness}
+                  changeLevel={loudness=>edit({loudness})}
+                  manualGain={dubVol*(cue.gain ?? 1)*speakerGain(p.mixer[lang] || {},cue.speaker || "")}
                   key={cue.id + lang}
                   projectId={p.id}
                   cueId={cue.id}

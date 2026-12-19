@@ -1,7 +1,8 @@
 import { VoiceFilters, matchesVoice, useVoiceFilters } from "./VoiceFilters";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LevelControl, reading, takeBlob, type LevelProps } from "./Loudness";
 import { useTranslation } from "react-i18next";
 import { voiceApi } from "../../../../web/src/features/voice-studio/api/voiceStudioApi";
 import { useDubConfirmation } from "./useDubConfirmation";
@@ -10,7 +11,6 @@ import type {
   VoiceTake,
 } from "../../../../web/src/features/voice-studio/schemas/voiceStudioSchemas";
 import {
-  apiMediaBlob,
   getIdentitySnapshot,
   ProcessingSpinner,
   pollingPolicy,
@@ -36,7 +36,8 @@ type Binding = {
   usesSpeakerMapping?: boolean;
 };
 type SelectedTake = Pick<VoiceTake, "id" | "durationMs" | "audioUrl">;
-type Props = {
+type Props = LevelProps & {
+  manualGain?:number;
   projectId: string;
   cueId: string;
   text: string;
@@ -99,6 +100,7 @@ function TakePlayback({ src }: { src: string }) {
 }
 
 function VoiceInspector({
+  loudness, changeLevel, manualGain,
   scope,
   projectId,
   cueId,
@@ -245,9 +247,10 @@ function VoiceInspector({
     setLocalBinding(next);
     await onBind(next);
   }
+  const levels=useQueries({queries: loudness?.enabled ? items.map(item=>reading(scope,item)) : []});
   async function downloadTake(take: VoiceTake) {
     const { epoch } = getIdentitySnapshot();
-    const audio = await apiMediaBlob(take.audioUrl);
+    const audio = await takeBlob(take,loudness,manualGain);
     assertIdentityEpoch(epoch);
     const url = URL.createObjectURL(audio);
     const link = window.document.createElement("a");
@@ -471,7 +474,7 @@ function VoiceInspector({
       {(error || operation.data?.status === "failed") && (
         <p role="alert">{error || t("failed")}</p>
       )}
-      {items.map((item) => {
+      {items.map((item,index) => {
         const placement = targetMs === undefined ? null : takePlacement({
           startMs:cueStartMs,endMs:cueStartMs+targetMs,
           offsetMs:item.inputSnapshot.boundaryTimingOnly && !item.inputSnapshot.speechWindows && usedTakeId!==item.id ? 0 : cueOffsetMs
@@ -487,6 +490,8 @@ function VoiceInspector({
               {item.inputSnapshot.characterName} ·{" "}
               {t("duration", { seconds: (item.durationMs / 1000).toFixed(1) })}
             </span>
+            <LevelControl loudness={loudness} changeLevel={changeLevel} takeId={item.id}
+              review={levels[index]?.data?.review || levels[index]?.isError}/>
             {placement && !placement.fits && !withinTail && (
               <span className="dub-take-warning">
                 {placement.start < 0 ? t("dub:errors.dub_take_exceeds_window") : t("overrun", {
@@ -501,6 +506,7 @@ function VoiceInspector({
             <div className="dub-take-actions">
               <button
                 type="button"
+                disabled={levels[index]?.isPending && !loudness?.skipped.includes(item.id)}
                 onClick={() =>
                   onAudition ? onAudition(item) : setAudition(item.audioUrl)
                 }

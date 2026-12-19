@@ -8,6 +8,7 @@ import i18n from "../../../app/i18n";
 import en from "../../../locales/en/audioActions.json";
 import th from "../../../locales/th/audioActions.json";
 import {createSpeechRequest} from "../speechRequest";
+import {reading,takeBlob} from "../Loudness";
 import {assembleScriptWav} from "./scriptWav";
 
 i18n.addResourceBundle("en","audioActions",en);
@@ -235,6 +236,25 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
       guard();apply(updated);
     });
   }
+  const [reviewLevels,setReviewLevels]=useState(new Set<string>());
+  useEffect(()=>{
+    if (!doc.loudness?.enabled || !history.data) return;
+    let stopped=false;
+    const takes=Object.values(history.data).flat();
+    // One authorized read at a time. The query retains only the measurement.
+    void (async()=>{
+      const warnings=new Set<string>();
+      for (const take of takes) {
+        if (stopped || getIdentitySnapshot().epoch!==epoch) return;
+        if (doc.loudness?.skipped.includes(take.id)) continue;
+        try {
+          if ((await client.fetchQuery(reading(identityScope,take))).review) warnings.add(take.id);
+        } catch { warnings.add(take.id); }
+      }
+      if (!stopped) setReviewLevels(warnings);
+    })();
+    return ()=>{stopped=true;};
+  },[client,identityScope,epoch,doc.loudness,history.data]);
   async function audio(rowId?:string,takeId?:string) {
     const saved=await persist();guard();
     const rows=saved.rows.filter(row=>row.enabled && (!rowId || row.id===rowId));
@@ -247,7 +267,7 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
         if (!take) take=(await voiceApi.takes(saved.id,row.id)).items.find(item=>item.id===id);
         guard();
         if (!take) throw notice(t("missing",{n:saved.rows.indexOf(row)+1}));
-        return apiMediaBlob(take.audioUrl);
+        return takeBlob(take,saved.loudness,1,()=>setReviewLevels(previous=>new Set(previous).add(id)));
       }};
     });
     return rowId ? lines[0].read() : assembleScriptWav(lines);
@@ -315,5 +335,5 @@ export function useAudioScriptActions({document:doc,persist,apply,creditsEnabled
   }
   return {busy:runningKeys.size>0, wholeBusy:runningKeys.has("_"), runningKeys,generationKeys,activeRowId,errors:history.error && !errors._ ? {...errors,_:t("takes")} : errors,takes:history.data ?? {},
     generate,confirmGeneration:()=>answerConfirmation(true),cancelConfirmation:()=>answerConfirmation(false),pendingCredits:confirmation?.credits ?? null,
-    select,play,playSample,stopSample,stop,playing,download,refresh};
+    reviewLevels,select,play,playSample,stopSample,stop,playing,download,refresh};
 }

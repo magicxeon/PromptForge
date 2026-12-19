@@ -1,3 +1,4 @@
+import { measureSpeech, shouldLevel } from "../voice-studio/speechLoudness.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { canExportTake, takePlacement } from "./takePlacement.js";
@@ -201,7 +202,8 @@ async function mix(project, language, dir, openTake) {
           32 * 1024 * 1024,
           file.reauthorize,
         );
-        files.set(id, { dest, durationMs: file.durationMs });
+        const gain = shouldLevel(project.loudness,id) ? measureSpeech(await fs.readFile(dest)).gain : 1;
+        files.set(id, { dest, durationMs: file.durationMs, gain });
       } finally {
         await file.handle.close().catch(() => {});
       }
@@ -215,7 +217,7 @@ async function mix(project, language, dir, openTake) {
       start,
       end,
       dest,
-      gain: cue.gain * (channel?.gain ?? 1),
+      gain: files.get(id).gain * (cue.gain ?? 1) * (channel?.gain ?? 1),
     });
   }
   if (!clips.length) {
@@ -248,13 +250,15 @@ async function mix(project, language, dir, openTake) {
       const end = final ? project.durationMs : Math.max(...group.map(clip => clip.end));
       const dest = path.join(dir, "mix-" + sequence++ + ".wav");
       const inputs = group.flatMap(clip => ["-f", "wav", "-i", clip.dest]);
+      // Match browser playback of mono speech on both stereo channels.
+      const stereo = project.loudness?.enabled && layer === clips ? "pan=stereo|c0=c0|c1=c0," : "";
       const filters = group.map((clip, index) =>
-        `[${index}:a]aresample=48000,volume=${clip.gain},adelay=${clip.start-origin}:all=1[a${index}]`);
+        `[${index}:a]aresample=48000,${stereo}volume=${clip.gain},adelay=${clip.start-origin}:all=1[a${index}]`);
       const labels = group.map((_, index) => `[a${index}]`).join("");
       filters.push(`${labels}amix=inputs=${group.length}:normalize=0,apad[out]`);
       await mediaCommand([...inputs, "-filter_complex", filters.join(";"), "-map", "[out]",
         "-t", String((end-origin)/1000), "-ac", "2", "-ar", "48000", "-c:a",
-        final ? "pcm_s16le" : "pcm_f32le", dest]);
+        final && !project.loudness?.enabled ? "pcm_s16le" : "pcm_f32le", dest]);
       if (final) return dest;
       parts.push({start:origin, end, dest, gain:1});
     }
@@ -286,6 +290,7 @@ export async function renderExport({
   let audio;
   if (format === "wav" || (format === "mp4" && includeDubbing)) {
     audio = await mix(project, language, dir, openTake);
+    const limiter = project.loudness?.enabled ? ",alimiter=limit=0.95:level=0:latency=1" : "";
     if (sourceGain > 0 && project.media.hasAudio) {
       const mixed = path.join(dir, "mixed.wav");
       await mediaCommand([
@@ -299,7 +304,7 @@ export async function renderExport({
           sourceGain +
           "[original];[1:a]volume=" +
           dubGain +
-          "[dub];[original][dub]amix=inputs=2:duration=longest:normalize=0[out]",
+          "[dub];[original][dub]amix=inputs=2:duration=longest:normalize=0" + limiter + "[out]",
         "-map",
         "[out]",
         "-t",
@@ -313,7 +318,7 @@ export async function renderExport({
         mixed,
       ]);
       audio = mixed;
-    } else if (dubGain !== 1) {
+    } else if (dubGain !== 1 || limiter) {
       const adjusted = path.join(dir, "adjusted.wav");
       await mediaCommand([
         "-f",
@@ -321,7 +326,7 @@ export async function renderExport({
         "-i",
         audio,
         "-af",
-        "volume=" + dubGain,
+        "volume=" + dubGain + limiter,
         "-c:a",
         "pcm_s16le",
         adjusted,

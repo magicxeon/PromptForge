@@ -1,4 +1,7 @@
 {
+  "levelSpeech": "Match dialogue loudness automatically",
+  "skipLevel": "Keep original loudness for this take",
+  "reviewLevel": "Unreliable loudness reading. Listen to check the original level.",
   "fullDuration": "Target take duration (seconds)",
   "fullDurationHint": "Enter 0 for no time target.",
   "fullDurationInvalid": "Enter 0 or a duration of at least 0.001 seconds.",

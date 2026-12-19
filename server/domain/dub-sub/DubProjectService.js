@@ -103,6 +103,7 @@ export class DubProjectService {
       delete data.characterMappings;
       delete data.speakerProfiles;
       delete data.mixer;
+      delete data.loudness;
     }
     return {
       ...data,
@@ -195,6 +196,7 @@ export class DubProjectService {
       tracks: tracksFor({}, targets),
       characterMappings: {},
       mixer: {},
+      loudness: { enabled: true, skipped: [] },
       media: null,
       exports: [],
       operations: [],

@@ -35,6 +35,7 @@ export const documentSchema = z.object({
   id: z.string(),
   kind: z.literal("audio-script").optional(),
   title: z.string(),
+  loudness: z.object({enabled:z.boolean(), skipped:z.array(z.string())}).optional(),
   modelId: z.string(),
   language: z.string(),
   revision: z.number(),

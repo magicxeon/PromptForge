@@ -106,6 +106,7 @@ export const project = summary.extend({
   characterMappings: z
     .record(z.string(), z.record(z.string(), z.string()))
     .default({}),
+  loudness: z.object({enabled:z.boolean(), skipped:z.array(z.string())}).optional(),
   mixer: z
     .record(
       z.string(),
@@ -190,6 +191,7 @@ export const projectsApi = {
         characterMappings: p.characterMappings,
         speakerProfiles: p.speakerProfiles,
         mixer: p.mixer,
+        loudness: p.loudness,
       },
       schema: project,
     }),
